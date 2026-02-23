@@ -1,0 +1,63 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── Reset et base ───────────────────────── */
+body {
+  @apply bg-surface-950 text-gray-200 font-sans antialiased;
+  min-height: 100vh;
+}
+
+/* ── Scrollbar personnalisée ─────────────── */
+::-webkit-scrollbar {
+  width: 6px;
+}
+::-webkit-scrollbar-track {
+  @apply bg-surface-900;
+}
+::-webkit-scrollbar-thumb {
+  @apply bg-surface-200/20 rounded-full;
+}
+
+/* ── Input focus ring ────────────────────── */
+input:focus, select:focus, textarea:focus {
+  @apply outline-none ring-2 ring-accent-500/50;
+}
+
+/* ── Animations ──────────────────────────── */
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.animate-slide-up {
+  animation: slideUp 0.4s ease-out forwards;
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.3s ease-out forwards;
+}
+
+/* ── Glow effect pour les boutons primaires ── */
+.btn-glow {
+  position: relative;
+}
+.btn-glow::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: linear-gradient(135deg, #0ea5e9, #000E9C);
+  opacity: 0;
+  z-index: -1;
+  filter: blur(12px);
+  transition: opacity 0.3s;
+}
+.btn-glow:hover::after {
+  opacity: 0.5;
+}

@@ -1,0 +1,47 @@
+# ──────────────────────────────────────────────
+#  Cloud Migration Tool — Docker Compose
+#  Lance le backend (FastAPI + qemu-utils) et
+#  le frontend (React/Vite) en développement.
+# ──────────────────────────────────────────────
+
+version: "3.9"
+
+services:
+  # ── Backend FastAPI ────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: migration-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - TEMP_DIR=/tmp/cloud-migration
+      - PYTHONUNBUFFERED=1
+    volumes:
+      # Volume pour les fichiers temporaires (VMDK, QCOW2)
+      # Utiliser un volume Docker pour de meilleures performances I/O
+      - conversion-data:/tmp/cloud-migration
+    # Augmenter la mémoire partagée pour les gros fichiers
+    shm_size: "2gb"
+    restart: unless-stopped
+
+  # ── Frontend React (dev) ───────────────────
+  frontend:
+    image: node:20-alpine
+    container_name: migration-frontend
+    working_dir: /app
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - frontend-node-modules:/app/node_modules
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    depends_on:
+      - backend
+
+volumes:
+  conversion-data:
+    driver: local
+  frontend-node-modules:
+    driver: local

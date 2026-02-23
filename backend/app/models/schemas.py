@@ -1,0 +1,148 @@
+"""
+Schémas Pydantic — Validation des données entrantes/sortantes.
+Tous les modèles utilisés par l'API sont définis ici pour centraliser
+la logique de validation et la documentation OpenAPI.
+"""
+
+from pydantic import BaseModel, Field
+from typing import Optional
+from enum import Enum
+
+
+# ──────────────────────────────────────────────
+#  Énumérations
+# ──────────────────────────────────────────────
+
+class TaskStatus(str, Enum):
+    """États possibles d'une tâche de conversion."""
+    PENDING = "pending"
+    DOWNLOADING = "downloading"
+    CONVERTING = "converting"
+    UPLOADING_GLANCE = "uploading_glance"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+# ──────────────────────────────────────────────
+#  Credentials & Configuration
+# ──────────────────────────────────────────────
+
+class S3Credentials(BaseModel):
+    """Identifiants d'accès OVHcloud Object Storage (S3-compatible)."""
+    access_key: str = Field(..., description="OVH S3 Access Key")
+    secret_key: str = Field(..., description="OVH S3 Secret Key")
+    region: str = Field(default="gra", description="Région OVH (gra, sbg, rbx)")
+    bucket_name: str = Field(..., description="Nom du bucket Object Storage")
+    endpoint_url: str = Field(
+        default="https://s3.gra.cloud.ovh.net",
+        description="Endpoint S3 OVHcloud"
+    )
+
+
+class OVHCredentials(BaseModel):
+    """Identifiants OpenStack pour OVHcloud Public Cloud."""
+    auth_url: str = Field(
+        default="https://auth.cloud.ovh.net/v3",
+        description="URL d'authentification Keystone"
+    )
+    project_id: str = Field(..., description="ID du projet OVH Public Cloud")
+    username: str = Field(..., description="Nom d'utilisateur OpenStack")
+    password: str = Field(..., description="Mot de passe OpenStack")
+    region: str = Field(default="GRA11", description="Région OVH (ex: GRA11, SBG5)")
+    user_domain_name: str = Field(default="Default", description="Domaine utilisateur")
+
+
+class AppConfig(BaseModel):
+    """Configuration complète de l'application (S3 + OVH)."""
+    s3: S3Credentials
+    ovh: OVHCredentials
+
+
+# ──────────────────────────────────────────────
+#  Upload & Pre-signed URL
+# ──────────────────────────────────────────────
+
+class PresignedURLRequest(BaseModel):
+    """Requête pour générer une URL pré-signée S3."""
+    filename: str = Field(..., description="Nom du fichier VMDK à uploader")
+    content_type: str = Field(
+        default="application/octet-stream",
+        description="Type MIME du fichier"
+    )
+    # Taille en octets pour le multipart upload
+    file_size: Optional[int] = Field(None, description="Taille du fichier en octets")
+
+
+class PresignedURLResponse(BaseModel):
+    """Réponse contenant l'URL pré-signée et les métadonnées."""
+    upload_url: str
+    fields: dict = Field(default_factory=dict, description="Champs POST pour upload")
+    s3_key: str = Field(..., description="Clé de l'objet dans S3")
+    method: str = Field(default="PUT", description="Méthode HTTP à utiliser")
+
+
+class MultipartInitResponse(BaseModel):
+    """Réponse d'initialisation d'un upload multipart S3."""
+    upload_id: str
+    s3_key: str
+    part_urls: list[str] = Field(
+        default_factory=list,
+        description="URLs pré-signées pour chaque partie"
+    )
+
+
+class MultipartCompleteRequest(BaseModel):
+    """Requête pour finaliser un upload multipart."""
+    s3_key: str
+    upload_id: str
+    parts: list[dict] = Field(
+        ...,
+        description="Liste des {PartNumber, ETag} pour chaque partie uploadée"
+    )
+
+
+# ──────────────────────────────────────────────
+#  Tâches de conversion
+# ──────────────────────────────────────────────
+
+class ConversionRequest(BaseModel):
+    """Requête de conversion VMDK → QCOW2 + import Glance."""
+    s3_key: str = Field(..., description="Clé de l'objet VMDK dans S3")
+    image_name: str = Field(..., description="Nom de l'image dans Glance")
+    disk_format: str = Field(default="qcow2", description="Format cible")
+    min_disk_gb: int = Field(default=0, description="Taille minimale du disque en Go")
+    min_ram_mb: int = Field(default=0, description="RAM minimale en Mo")
+    disk_bus: str = Field(
+        default="ide",
+        description="Bus disque Glance : ide (compatible VMware), scsi (performant OVH)"
+    )
+
+
+class TaskInfo(BaseModel):
+    """Informations sur une tâche de conversion en cours."""
+    task_id: str
+    status: TaskStatus
+    progress: int = Field(default=0, ge=0, le=100, description="Progression 0-100%")
+    message: str = Field(default="", description="Message d'état détaillé")
+    s3_key: Optional[str] = None
+    image_name: Optional[str] = None
+    glance_image_id: Optional[str] = None
+    error: Optional[str] = None
+
+
+# ──────────────────────────────────────────────
+#  Réponses génériques
+# ──────────────────────────────────────────────
+
+class HealthResponse(BaseModel):
+    """Réponse du healthcheck."""
+    status: str = "ok"
+    version: str = "1.0.0"
+
+
+class S3ObjectInfo(BaseModel):
+    """Informations sur un objet S3."""
+    key: str
+    size: int
+    last_modified: str
+    storage_class: Optional[str] = None

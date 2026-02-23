@@ -1,0 +1,170 @@
+"""
+Router S3 — Endpoints pour l'upload de fichiers VMDK vers OVHcloud Object Storage.
+L'upload se fait directement depuis le navigateur via des URLs pré-signées,
+ce qui évite de faire transiter les fichiers volumineux par le backend.
+
+Deux modes d'upload :
+  - Simple (PUT) : Pour les fichiers < 5 Go
+  - Multipart : Pour les fichiers > 5 Go (découpage en parties de 100 Mo)
+
+Endpoints OVHcloud S3-compatible :
+  - s3.gra.cloud.ovh.net (Gravelines)
+  - s3.sbg.cloud.ovh.net (Strasbourg)
+  - s3.rbx.cloud.ovh.net (Roubaix)
+"""
+
+import logging
+from fastapi import APIRouter, HTTPException
+
+from app.config import config_store, MULTIPART_CHUNK_SIZE
+from app.models.schemas import (
+    PresignedURLRequest,
+    PresignedURLResponse,
+    MultipartInitResponse,
+    MultipartCompleteRequest,
+)
+from app.services import s3_service
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/s3", tags=["S3 Upload"])
+
+# Seuil pour basculer en multipart (5 Go)
+MULTIPART_THRESHOLD = 5 * 1024 * 1024 * 1024
+
+
+@router.post(
+    "/presigned-url",
+    response_model=PresignedURLResponse,
+    summary="Générer une URL pré-signée pour upload direct",
+)
+async def get_presigned_url(request: PresignedURLRequest):
+    """
+    Génère une URL pré-signée S3 pour un upload direct PUT.
+    Le navigateur utilisera cette URL pour envoyer le fichier
+    directement à S3 sans passer par le backend.
+    """
+    if config_store.s3 is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Configurez d'abord les credentials Object Storage dans les paramètres."
+        )
+
+    # Valider l'extension du fichier
+    if not request.filename.lower().endswith(".vmdk"):
+        raise HTTPException(
+            status_code=400,
+            detail="Seuls les fichiers .vmdk sont acceptés."
+        )
+
+    try:
+        result = s3_service.generate_presigned_put_url(
+            filename=request.filename,
+            content_type=request.content_type,
+        )
+        return PresignedURLResponse(**result, fields={})
+
+    except Exception as e:
+        logger.error(f"Erreur génération URL pré-signée : {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post(
+    "/multipart/init",
+    response_model=MultipartInitResponse,
+    summary="Initialiser un upload multipart S3",
+)
+async def init_multipart_upload(request: PresignedURLRequest):
+    """
+    Initialise un upload multipart pour les fichiers volumineux (> 5 Go).
+    Retourne un upload_id et les URLs pré-signées pour chaque partie.
+    """
+    if config_store.s3 is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Configurez d'abord les credentials Object Storage."
+        )
+
+    if not request.filename.lower().endswith(".vmdk"):
+        raise HTTPException(
+            status_code=400,
+            detail="Seuls les fichiers .vmdk sont acceptés."
+        )
+
+    if request.file_size is None or request.file_size <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail="La taille du fichier (file_size) est requise pour le multipart."
+        )
+
+    try:
+        result = s3_service.initiate_multipart_upload(
+            filename=request.filename,
+            file_size=request.file_size,
+        )
+        return MultipartInitResponse(**result)
+
+    except Exception as e:
+        logger.error(f"Erreur init multipart : {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/multipart/complete", summary="Finaliser un upload multipart")
+async def complete_multipart(request: MultipartCompleteRequest):
+    """
+    Finalise un upload multipart en combinant toutes les parties.
+    Le frontend doit envoyer la liste des ETag de chaque partie.
+    """
+    if config_store.s3 is None:
+        raise HTTPException(status_code=400, detail="Credentials Object Storage non configurées.")
+
+    try:
+        result = s3_service.complete_multipart_upload(
+            s3_key=request.s3_key,
+            upload_id=request.upload_id,
+            parts=request.parts,
+        )
+        return result
+
+    except Exception as e:
+        logger.error(f"Erreur finalisation multipart : {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/multipart/abort", summary="Annuler un upload multipart")
+async def abort_multipart(s3_key: str, upload_id: str):
+    """Annule un upload multipart en cours (nettoyage côté S3)."""
+    if config_store.s3 is None:
+        raise HTTPException(status_code=400, detail="Credentials Object Storage non configurées.")
+
+    try:
+        s3_service.abort_multipart_upload(s3_key, upload_id)
+        return {"message": "Upload multipart annulé"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/objects", summary="Lister les fichiers VMDK dans S3")
+async def list_objects():
+    """Liste tous les fichiers .vmdk présents dans le bucket S3."""
+    if config_store.s3 is None:
+        raise HTTPException(status_code=400, detail="Credentials Object Storage non configurées.")
+
+    try:
+        objects = s3_service.list_vmdk_objects()
+        return {"objects": objects, "count": len(objects)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/config", summary="Informations sur la configuration d'upload")
+async def get_upload_config():
+    """
+    Retourne les paramètres d'upload pour le frontend
+    (seuils, taille des parties, etc.).
+    """
+    return {
+        "multipart_threshold": MULTIPART_THRESHOLD,
+        "chunk_size": MULTIPART_CHUNK_SIZE,
+        "max_file_size": 500 * 1024 * 1024 * 1024,  # 500 Go
+        "allowed_extensions": [".vmdk"],
+    }

@@ -1,0 +1,402 @@
+"""
+Service de conversion — Orchestre le pipeline complet :
+  1. Téléchargement du VMDK depuis S3
+  2. Conversion VMDK → QCOW2 via qemu-img
+  3. Upload du QCOW2 vers Glance (OVHcloud)
+  4. Nettoyage des fichiers temporaires
+
+Ce service gère son propre état via un dictionnaire de tâches en mémoire.
+En production, utiliser Redis ou une base de données pour persister l'état.
+"""
+
+import os
+import uuid
+import shutil
+import asyncio
+import logging
+import subprocess
+from typing import Optional
+from pathlib import Path
+
+from app.config import config_store, TEMP_DIR
+from app.models.schemas import TaskStatus, TaskInfo
+from app.services import s3_service, glance_service
+
+logger = logging.getLogger(__name__)
+
+# ──────────────────────────────────────────────
+#  Registre des tâches en mémoire
+# ──────────────────────────────────────────────
+_tasks: dict[str, TaskInfo] = {}
+
+
+def get_task(task_id: str) -> Optional[TaskInfo]:
+    """Récupère les informations d'une tâche par son ID."""
+    return _tasks.get(task_id)
+
+
+def get_all_tasks() -> list[TaskInfo]:
+    """Retourne toutes les tâches (triées par date de création implicite)."""
+    return list(_tasks.values())
+
+
+def _update_task(task_id: str, **kwargs):
+    """Met à jour les champs d'une tâche existante."""
+    if task_id in _tasks:
+        task = _tasks[task_id]
+        for key, value in kwargs.items():
+            setattr(task, key, value)
+        logger.info(
+            f"Tâche {task_id} : status={task.status}, "
+            f"progress={task.progress}%, message={task.message}"
+        )
+
+
+def _check_disk_space(required_bytes: int, path: str = TEMP_DIR) -> bool:
+    """
+    Vérifie qu'il y a assez d'espace disque disponible.
+    On a besoin d'environ 2x la taille du fichier (VMDK + QCOW2).
+    """
+    stat = shutil.disk_usage(path)
+    available = stat.free
+    # Marge de sécurité : 2.5x la taille requise (VMDK + QCOW2)
+    needed = required_bytes * 2.5
+    if available < needed:
+        logger.warning(
+            f"Espace disque insuffisant : {available} disponible, "
+            f"{needed} requis"
+        )
+        return False
+    return True
+
+
+def _run_qemu_convert(vmdk_path: str, qcow2_path: str) -> bool:
+    """
+    Convertit un VMDK en QCOW2 compressé via qemu-img.
+    La compression réduit la taille du fichier à transférer
+    sans modifier la taille virtuelle du disque.
+    """
+    cmd = [
+        "qemu-img", "convert",
+        "-f", "vmdk",
+        "-O", "qcow2",
+        "-c",               # Compression zlib
+        "-p",               # Progression
+        vmdk_path,
+        qcow2_path,
+    ]
+
+    logger.info(f"Exécution : {' '.join(cmd)}")
+
+    try:
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=7200,
+        )
+        if result.returncode != 0:
+            logger.error(f"qemu-img a échoué (code {result.returncode})")
+            logger.error(f"stderr: {result.stderr}")
+            return False
+
+        logger.info("Conversion qemu-img terminée avec succès")
+        return True
+
+    except subprocess.TimeoutExpired:
+        logger.error("qemu-img a dépassé le timeout de 2 heures")
+        return False
+    except FileNotFoundError:
+        logger.error("qemu-img introuvable ! Installer qemu-utils")
+        return False
+
+
+def _get_image_info(image_path: str) -> dict:
+    """
+    Récupère les infos d'une image disque via qemu-img info.
+    Returns: dict avec virtual-size, actual-size, format
+    """
+    import json as _json
+
+    cmd = ["qemu-img", "info", "--output=json", image_path]
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        if result.returncode == 0:
+            info = _json.loads(result.stdout)
+            virtual_gb = info.get("virtual-size", 0) // (1024**3)
+            actual_mb = info.get("actual-size", 0) // (1024**2)
+            logger.info(
+                f"Image {os.path.basename(image_path)} — "
+                f"virtuelle : {virtual_gb} Go, réelle : {actual_mb} Mo"
+            )
+            return info
+    except Exception as e:
+        logger.warning(f"Impossible de lire les infos image : {e}")
+    return {}
+
+
+def _resize_qcow2_header(qcow2_path: str, target_gb: int) -> bool:
+    """
+    Modifie la taille virtuelle dans le header QCOW2 via qemu-img resize.
+
+    Sur un fichier QCOW2 (sparse), --shrink ne tronque PAS les clusters
+    de données — il change uniquement le champ virtual_size du header.
+    Quand Nova déploie l'image, il crée un disque de target_gb.
+
+    PRÉREQUIS : les données réelles (partitions + filesystem) doivent
+    tenir dans target_gb. Sinon la VM ne bootera pas.
+
+    Args:
+        qcow2_path: Chemin du fichier QCOW2
+        target_gb: Nouvelle taille virtuelle en Go
+
+    Returns:
+        True si succès
+    """
+    cmd = ["qemu-img", "resize", "--shrink", qcow2_path, f"{target_gb}G"]
+    logger.info(f"Resize header QCOW2 : {' '.join(cmd)}")
+
+    try:
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=300,
+        )
+        if result.returncode != 0:
+            logger.error(f"qemu-img resize échoué : {result.stderr}")
+            return False
+
+        logger.info(f"Header QCOW2 mis à jour → taille virtuelle = {target_gb} Go")
+        return True
+
+    except Exception as e:
+        logger.error(f"Erreur resize : {e}")
+        return False
+
+
+def _cleanup_files(*paths: str):
+    """
+    Supprime les fichiers temporaires (VMDK et QCOW2 locaux).
+    Appelé après succès ou échec pour libérer l'espace disque.
+    """
+    for path in paths:
+        try:
+            if path and os.path.exists(path):
+                os.remove(path)
+                logger.info(f"Fichier temporaire supprimé : {path}")
+        except OSError as e:
+            logger.warning(f"Impossible de supprimer {path} : {e}")
+
+
+async def run_conversion_pipeline(
+    task_id: str,
+    s3_key: str,
+    image_name: str,
+    min_disk_gb: int = 0,
+    min_ram_mb: int = 0,
+    disk_bus: str = "ide",
+):
+    """
+    Pipeline complet de conversion exécuté en tâche de fond.
+    Cette fonction est conçue pour être appelée via asyncio.create_task()
+    ou BackgroundTasks de FastAPI.
+
+    Étapes :
+      1. Télécharger le VMDK depuis S3
+      2. Convertir en QCOW2 avec qemu-img
+      3. Uploader vers Glance (OVH)
+      4. Nettoyer les fichiers temporaires
+    """
+    # Préparer les chemins temporaires
+    work_dir = os.path.join(TEMP_DIR, task_id)
+    os.makedirs(work_dir, exist_ok=True)
+
+    filename = os.path.basename(s3_key)
+    vmdk_path = os.path.join(work_dir, filename)
+    qcow2_filename = Path(filename).stem + ".qcow2"
+    qcow2_path = os.path.join(work_dir, qcow2_filename)
+
+    try:
+        # ── Étape 1 : Téléchargement depuis S3 ──────────────────
+        _update_task(
+            task_id,
+            status=TaskStatus.DOWNLOADING,
+            progress=5,
+            message=f"Téléchargement de {filename} depuis Object Storage…",
+        )
+
+        def download_progress(bytes_transferred, total):
+            """Callback de progression du téléchargement."""
+            pct = int((bytes_transferred / total) * 30) + 5  # 5% à 35%
+            _update_task(
+                task_id,
+                progress=min(pct, 35),
+                message=f"Téléchargement : {bytes_transferred // (1024*1024)} Mo "
+                        f"/ {total // (1024*1024)} Mo",
+            )
+
+        # Exécuter le téléchargement dans un thread pour ne pas bloquer
+        loop = asyncio.get_event_loop()
+        file_size = await loop.run_in_executor(
+            None,
+            lambda: s3_service.download_from_s3(s3_key, vmdk_path, download_progress),
+        )
+
+        # Vérifier l'espace disque pour la conversion
+        if not _check_disk_space(file_size):
+            raise RuntimeError(
+                f"Espace disque insuffisant pour la conversion. "
+                f"Fichier : {file_size // (1024*1024)} Mo, "
+                f"espace nécessaire : ~{(file_size * 2.5) // (1024*1024)} Mo"
+            )
+
+        # ── Étape 2 : Conversion VMDK → QCOW2 ──────────────────
+        _update_task(
+            task_id,
+            status=TaskStatus.CONVERTING,
+            progress=40,
+            message=f"Conversion de {filename} en QCOW2 (qemu-img)…",
+        )
+
+        success = await loop.run_in_executor(
+            None,
+            lambda: _run_qemu_convert(vmdk_path, qcow2_path),
+        )
+
+        if not success:
+            raise RuntimeError(
+                "La conversion qemu-img a échoué. "
+                "Vérifiez que le fichier VMDK n'est pas corrompu."
+            )
+
+        # Supprimer le VMDK local dès que la conversion est terminée
+        _cleanup_files(vmdk_path)
+
+        qcow2_size = os.path.getsize(qcow2_path)
+        logger.info(
+            f"QCOW2 généré : {qcow2_path} ({qcow2_size // (1024*1024)} Mo)"
+        )
+
+        # ── Étape 2b : Vérifier la taille virtuelle et resize si nécessaire ──
+        info = await loop.run_in_executor(
+            None, lambda: _get_image_info(qcow2_path)
+        )
+        virtual_size = info.get("virtual-size", 0)
+        virtual_size_gb = virtual_size // (1024**3) if virtual_size else 0
+
+        _update_task(
+            task_id,
+            progress=60,
+            message=f"Taille virtuelle détectée : {virtual_size_gb} Go",
+        )
+
+        # Si min_disk_gb est spécifié et < taille virtuelle, on resize
+        # qemu-img resize --shrink sur QCOW2 ne modifie QUE le header
+        # (pas de troncature de données car QCOW2 est sparse).
+        # Les données réelles doivent tenir dans la taille cible !
+        if min_disk_gb > 0 and virtual_size_gb > min_disk_gb:
+            logger.info(
+                f"Taille virtuelle ({virtual_size_gb} Go) > "
+                f"disque cible ({min_disk_gb} Go) → resize du header QCOW2"
+            )
+            _update_task(
+                task_id,
+                progress=63,
+                message=f"Resize taille virtuelle : {virtual_size_gb} Go → {min_disk_gb} Go…",
+            )
+
+            resize_ok = await loop.run_in_executor(
+                None,
+                lambda: _resize_qcow2_header(qcow2_path, min_disk_gb)
+            )
+
+            if resize_ok:
+                # Vérifier
+                new_info = await loop.run_in_executor(
+                    None, lambda: _get_image_info(qcow2_path)
+                )
+                new_virt = new_info.get("virtual-size", 0) // (1024**3)
+                _update_task(
+                    task_id,
+                    progress=66,
+                    message=f"Taille virtuelle réduite à {new_virt} Go",
+                )
+            else:
+                logger.warning("Resize échoué, on continue avec la taille d'origine")
+        elif min_disk_gb == 0 and virtual_size_gb > 0:
+            # Pas de resize demandé — on met min_disk = taille virtuelle
+            # pour que l'UI affiche le flavor requis
+            min_disk_gb = virtual_size_gb
+            logger.info(f"Pas de resize — min_disk = {min_disk_gb} Go")
+
+        # ── Étape 3 : Upload vers Glance (OVH) ─────────────────
+        _update_task(
+            task_id,
+            status=TaskStatus.UPLOADING_GLANCE,
+            progress=70,
+            message=f"Import de {qcow2_filename} vers OVHcloud Glance…",
+        )
+
+        glance_image_id = await loop.run_in_executor(
+            None,
+            lambda: glance_service.upload_to_glance(
+                qcow2_path=qcow2_path,
+                image_name=image_name,
+                min_disk_gb=min_disk_gb,
+                min_ram_mb=min_ram_mb,
+                disk_bus=disk_bus,
+            ),
+        )
+
+        # ── Étape 4 : Succès ! ──────────────────────────────────
+        _update_task(
+            task_id,
+            status=TaskStatus.COMPLETED,
+            progress=100,
+            message=f"Image importée avec succès ! ID Glance : {glance_image_id}",
+            glance_image_id=glance_image_id,
+        )
+        logger.info(
+            f"Pipeline terminé pour la tâche {task_id} — "
+            f"Image Glance : {glance_image_id}"
+        )
+
+    except Exception as e:
+        logger.exception(f"Erreur dans le pipeline de conversion (tâche {task_id})")
+        _update_task(
+            task_id,
+            status=TaskStatus.FAILED,
+            message="Échec de la conversion.",
+            error=str(e),
+        )
+
+    finally:
+        # Nettoyage systématique des fichiers temporaires
+        _cleanup_files(vmdk_path, qcow2_path)
+        # Supprimer le répertoire de travail s'il est vide
+        try:
+            if os.path.exists(work_dir):
+                os.rmdir(work_dir)
+        except OSError:
+            pass  # Le répertoire n'est pas vide, on laisse
+
+
+def create_conversion_task(
+    s3_key: str,
+    image_name: str,
+    min_disk_gb: int = 0,
+    min_ram_mb: int = 0,
+    disk_bus: str = "ide",
+) -> TaskInfo:
+    """
+    Crée une nouvelle tâche de conversion et retourne ses informations.
+    La tâche doit ensuite être lancée via run_conversion_pipeline().
+    """
+    task_id = str(uuid.uuid4())[:8]
+
+    task = TaskInfo(
+        task_id=task_id,
+        status=TaskStatus.PENDING,
+        progress=0,
+        message="Tâche créée, en attente de lancement…",
+        s3_key=s3_key,
+        image_name=image_name,
+    )
+    _tasks[task_id] = task
+    logger.info(f"Tâche de conversion créée : {task_id} pour {s3_key}")
+    return task

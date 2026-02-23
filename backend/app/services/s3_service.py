@@ -1,0 +1,323 @@
+"""
+Service S3 — Génération d'URLs pré-signées, multipart upload, téléchargement.
+Utilise boto3 pour interagir avec OVHcloud Object Storage (API S3-compatible).
+Le choix des URLs pré-signées permet au navigateur d'uploader directement
+vers le stockage objet sans transiter par le backend, ce qui est critique
+pour les fichiers volumineux (>50 Go).
+
+Endpoints OVHcloud S3 :
+  - https://s3.gra.cloud.ovh.net  (Gravelines)
+  - https://s3.sbg.cloud.ovh.net  (Strasbourg)
+  - https://s3.rbx.cloud.ovh.net  (Roubaix)
+"""
+
+import math
+import logging
+import boto3
+from botocore.config import Config as BotoConfig
+from botocore.exceptions import ClientError
+
+from app.config import config_store, PRESIGNED_URL_EXPIRY, MULTIPART_CHUNK_SIZE
+from app.models.schemas import S3Credentials
+
+logger = logging.getLogger(__name__)
+
+# Mapping des régions OVH vers les endpoints S3
+OVH_S3_ENDPOINTS = {
+    "gra": "https://s3.gra.cloud.ovh.net",
+    "sbg": "https://s3.sbg.cloud.ovh.net",
+    "rbx": "https://s3.rbx.cloud.ovh.net",
+}
+
+
+def _get_endpoint_url(creds: S3Credentials) -> str:
+    """
+    Résout l'endpoint S3 OVHcloud à partir de la région.
+    Si un endpoint personnalisé est fourni, il est utilisé en priorité.
+    """
+    if creds.endpoint_url and creds.endpoint_url.startswith("https://"):
+        return creds.endpoint_url
+    region = creds.region.lower()
+    return OVH_S3_ENDPOINTS.get(region, OVH_S3_ENDPOINTS["gra"])
+
+
+def _get_s3_client():
+    """
+    Crée un client boto3 S3 configuré pour OVHcloud Object Storage.
+    Lève une ValueError si les credentials ne sont pas configurées.
+    """
+    creds: S3Credentials = config_store.s3
+    if creds is None:
+        raise ValueError("Les credentials OVH Object Storage ne sont pas configurées.")
+
+    endpoint_url = _get_endpoint_url(creds)
+    logger.info(f"Connexion S3 OVHcloud : {endpoint_url}")
+
+    return boto3.client(
+        "s3",
+        aws_access_key_id=creds.access_key,
+        aws_secret_access_key=creds.secret_key,
+        endpoint_url=endpoint_url,
+        region_name=creds.region,
+        config=BotoConfig(signature_version="s3v4"),
+    )
+
+
+def generate_presigned_put_url(filename: str, content_type: str = "application/octet-stream") -> dict:
+    """
+    Génère une URL pré-signée PUT pour un upload direct depuis le navigateur.
+    Adaptée aux fichiers de petite taille (< 5 Go).
+
+    Returns:
+        dict avec upload_url, s3_key, method
+    """
+    client = _get_s3_client()
+    bucket = config_store.s3.bucket_name
+    s3_key = f"vmdk-uploads/{filename}"
+
+    try:
+        url = client.generate_presigned_url(
+            "put_object",
+            Params={
+                "Bucket": bucket,
+                "Key": s3_key,
+                "ContentType": content_type,
+            },
+            ExpiresIn=PRESIGNED_URL_EXPIRY,
+        )
+        logger.info(f"URL pré-signée PUT générée pour ovh-s3://{bucket}/{s3_key}")
+        return {"upload_url": url, "s3_key": s3_key, "method": "PUT"}
+
+    except ClientError as e:
+        logger.error(f"Erreur lors de la génération de l'URL pré-signée OVH : {e}")
+        raise
+
+
+def initiate_multipart_upload(filename: str, file_size: int) -> dict:
+    """
+    Initialise un upload multipart S3 et génère des URLs pré-signées
+    pour chaque partie. Indispensable pour les fichiers > 5 Go.
+
+    Args:
+        filename: Nom du fichier VMDK
+        file_size: Taille totale en octets
+
+    Returns:
+        dict avec upload_id, s3_key, part_urls
+    """
+    client = _get_s3_client()
+    bucket = config_store.s3.bucket_name
+    s3_key = f"vmdk-uploads/{filename}"
+
+    try:
+        # Étape 1 : Initialiser le multipart upload
+        response = client.create_multipart_upload(
+            Bucket=bucket,
+            Key=s3_key,
+            ContentType="application/octet-stream",
+        )
+        upload_id = response["UploadId"]
+        logger.info(f"Multipart upload initié : {upload_id} pour {s3_key}")
+
+        # Étape 2 : Calculer le nombre de parties
+        num_parts = math.ceil(file_size / MULTIPART_CHUNK_SIZE)
+        logger.info(f"Fichier de {file_size} octets → {num_parts} parties de {MULTIPART_CHUNK_SIZE} octets")
+
+        # Étape 3 : Générer une URL pré-signée pour chaque partie
+        part_urls = []
+        for part_number in range(1, num_parts + 1):
+            url = client.generate_presigned_url(
+                "upload_part",
+                Params={
+                    "Bucket": bucket,
+                    "Key": s3_key,
+                    "UploadId": upload_id,
+                    "PartNumber": part_number,
+                },
+                ExpiresIn=PRESIGNED_URL_EXPIRY,
+            )
+            part_urls.append(url)
+
+        return {
+            "upload_id": upload_id,
+            "s3_key": s3_key,
+            "part_urls": part_urls,
+        }
+
+    except ClientError as e:
+        logger.error(f"Erreur multipart init : {e}")
+        raise
+
+
+def complete_multipart_upload(s3_key: str, upload_id: str, parts: list[dict]) -> dict:
+    """
+    Finalise un upload multipart en combinant toutes les parties.
+
+    Args:
+        s3_key: Clé de l'objet dans S3
+        upload_id: ID de l'upload multipart
+        parts: Liste de {"PartNumber": int, "ETag": str}
+    """
+    client = _get_s3_client()
+    bucket = config_store.s3.bucket_name
+
+    try:
+        response = client.complete_multipart_upload(
+            Bucket=bucket,
+            Key=s3_key,
+            UploadId=upload_id,
+            MultipartUpload={"Parts": parts},
+        )
+        logger.info(f"Multipart upload finalisé pour {s3_key}")
+        return {"location": response.get("Location", ""), "s3_key": s3_key}
+
+    except ClientError as e:
+        logger.error(f"Erreur finalisation multipart : {e}")
+        # Tenter d'annuler l'upload multipart en cas d'échec
+        try:
+            client.abort_multipart_upload(
+                Bucket=bucket, Key=s3_key, UploadId=upload_id
+            )
+        except Exception:
+            pass
+        raise
+
+
+def abort_multipart_upload(s3_key: str, upload_id: str):
+    """Annule un upload multipart (nettoyage en cas d'erreur côté client)."""
+    client = _get_s3_client()
+    bucket = config_store.s3.bucket_name
+    try:
+        client.abort_multipart_upload(
+            Bucket=bucket, Key=s3_key, UploadId=upload_id
+        )
+        logger.info(f"Multipart upload annulé : {upload_id}")
+    except ClientError as e:
+        logger.warning(f"Erreur lors de l'annulation multipart : {e}")
+
+
+def download_from_s3(s3_key: str, local_path: str, progress_callback=None):
+    """
+    Télécharge un fichier S3 vers le système de fichiers local.
+    Utilisé par le service de conversion pour récupérer le VMDK.
+
+    Args:
+        s3_key: Clé de l'objet S3
+        local_path: Chemin de destination local
+        progress_callback: Fonction optionnelle appelée avec (bytes_transferred)
+    """
+    client = _get_s3_client()
+    bucket = config_store.s3.bucket_name
+
+    try:
+        # Récupérer la taille pour le suivi de progression
+        head = client.head_object(Bucket=bucket, Key=s3_key)
+        total_size = head["ContentLength"]
+        logger.info(f"Téléchargement de ovh-s3://{bucket}/{s3_key} ({total_size} octets)")
+
+        # Callback pour boto3 (reçoit le nombre d'octets transférés)
+        callback = None
+        if progress_callback:
+            transferred = {"bytes": 0}
+
+            def _callback(chunk_size):
+                transferred["bytes"] += chunk_size
+                progress_callback(transferred["bytes"], total_size)
+
+            callback = _callback
+
+        client.download_file(
+            Bucket=bucket,
+            Key=s3_key,
+            Filename=local_path,
+            Callback=callback,
+        )
+        logger.info(f"Téléchargement terminé : {local_path}")
+        return total_size
+
+    except ClientError as e:
+        logger.error(f"Erreur de téléchargement S3 : {e}")
+        raise
+
+
+def list_vmdk_objects() -> list[dict]:
+    """Liste les fichiers VMDK présents dans le bucket S3."""
+    client = _get_s3_client()
+    bucket = config_store.s3.bucket_name
+
+    try:
+        response = client.list_objects_v2(
+            Bucket=bucket, Prefix="vmdk-uploads/"
+        )
+        objects = []
+        for obj in response.get("Contents", []):
+            if obj["Key"].lower().endswith(".vmdk"):
+                objects.append({
+                    "key": obj["Key"],
+                    "size": obj["Size"],
+                    "last_modified": obj["LastModified"].isoformat(),
+                })
+        return objects
+
+    except ClientError as e:
+        logger.error(f"Erreur listage S3 : {e}")
+        raise
+
+
+def delete_s3_object(s3_key: str):
+    """Supprime un objet du bucket S3 (nettoyage post-conversion)."""
+    client = _get_s3_client()
+    bucket = config_store.s3.bucket_name
+    try:
+        client.delete_object(Bucket=bucket, Key=s3_key)
+        logger.info(f"Objet S3 supprimé : {s3_key}")
+    except ClientError as e:
+        logger.warning(f"Erreur suppression S3 : {e}")
+
+
+def configure_bucket_cors():
+    """
+    Configure le CORS sur le bucket OVH Object Storage pour autoriser
+    les uploads directs depuis le navigateur (pre-signed URL PUT).
+    Doit être appelé après la configuration des credentials.
+    """
+    client = _get_s3_client()
+    bucket = config_store.s3.bucket_name
+
+    cors_config = {
+        "CORSRules": [
+            {
+                "AllowedOrigins": ["*"],
+                "AllowedMethods": ["GET", "PUT", "POST", "DELETE", "HEAD"],
+                "AllowedHeaders": ["*"],
+                "ExposeHeaders": ["ETag", "x-amz-request-id"],
+                "MaxAgeSeconds": 3600,
+            }
+        ]
+    }
+
+    try:
+        client.put_bucket_cors(
+            Bucket=bucket,
+            CORSConfiguration=cors_config,
+        )
+        logger.info(f"CORS configuré sur le bucket {bucket}")
+        return True
+    except ClientError as e:
+        logger.warning(f"Impossible de configurer le CORS sur le bucket : {e}")
+        return False
+
+
+def test_s3_connection() -> bool:
+    """Teste la connectivité OVHcloud Object Storage et configure le CORS."""
+    try:
+        client = _get_s3_client()
+        client.list_objects_v2(
+            Bucket=config_store.s3.bucket_name, MaxKeys=1
+        )
+        # Configurer automatiquement le CORS pour les uploads directs
+        configure_bucket_cors()
+        return True
+    except Exception as e:
+        logger.error(f"Test connexion OVH Object Storage échoué : {e}")
+        return False
