@@ -21,6 +21,7 @@ from pathlib import Path
 from app.config import config_store, TEMP_DIR
 from app.models.schemas import TaskStatus, TaskInfo
 from app.services import s3_service, glance_service
+from app.services.s3_service import S3ObjectNotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -213,6 +214,20 @@ async def run_conversion_pipeline(
     qcow2_path = os.path.join(work_dir, qcow2_filename)
 
     try:
+        # ── Étape 0 : Vérifier que le fichier S3 existe ─────────
+        _update_task(
+            task_id,
+            status=TaskStatus.DOWNLOADING,
+            progress=2,
+            message=f"Vérification de l'existence de {filename} dans Object Storage…",
+        )
+
+        loop = asyncio.get_event_loop()
+        await loop.run_in_executor(
+            None,
+            lambda: s3_service.check_object_exists(s3_key),
+        )
+
         # ── Étape 1 : Téléchargement depuis S3 ──────────────────
         _update_task(
             task_id,
@@ -356,6 +371,15 @@ async def run_conversion_pipeline(
         logger.info(
             f"Pipeline terminé pour la tâche {task_id} — "
             f"Image Glance : {glance_image_id}"
+        )
+
+    except S3ObjectNotFoundError as e:
+        logger.error(f"Fichier S3 introuvable (tâche {task_id}) : {e}")
+        _update_task(
+            task_id,
+            status=TaskStatus.FAILED,
+            message="Fichier introuvable dans Object Storage.",
+            error=str(e),
         )
 
     except Exception as e:
