@@ -55,7 +55,8 @@ def upload_to_glance(
     image_name: str,
     min_disk_gb: int = 0,
     min_ram_mb: int = 0,
-    disk_bus: str = "ide",
+    disk_bus: str = "scsi",
+    os_type: str = "linux",
     progress_callback=None,
 ) -> str:
     """
@@ -91,16 +92,22 @@ def upload_to_glance(
         image_id = image.id
         logger.info(f"Image Glance créée avec l'ID : {image_id}")
 
-        # Étape 1b : Appliquer les propriétés matérielles
-        # - ide : compatible avec tous les GRUB (VMware, VirtualBox…)
-        # - scsi + virtio-scsi : meilleures performances, mais
-        #   nécessite des drivers virtio dans le guest OS
-        hw_props = {"hw_disk_bus": disk_bus}
+        # Étape 1b : Appliquer les propriétés matérielles OVHcloud
+        # - hw_disk_bus : scsi (recommandé OVH) ou ide (legacy)
+        # - hw_vif_model : virtio pour la performance réseau KVM
+        # - os_type : linux ou windows (affecte le boot et les drivers)
+        # - hw_qemu_guest_agent : active le monitoring OVHcloud
+        hw_props = {
+            "hw_disk_bus": disk_bus,
+            "hw_vif_model": "virtio",
+            "hw_qemu_guest_agent": "yes",
+            "os_type": os_type,
+        }
         if disk_bus == "scsi":
             hw_props["hw_scsi_model"] = "virtio-scsi"
 
         conn.image.update_image(image_id, **hw_props)
-        logger.info(f"Propriétés Glance appliquées : {hw_props}")
+        logger.info(f"Propriétés Glance OVHcloud appliquées : {hw_props}")
 
         # Étape 2 : Récupérer l'objet image complet puis uploader les données
         # CONTOURNEMENT : upload_image() du SDK valide disk_format/container_format
@@ -206,4 +213,32 @@ def list_glance_images() -> list[dict]:
 
     except SDKException as e:
         logger.error(f"Erreur listage images Glance : {e}")
+        raise
+
+
+def list_flavors() -> list[dict]:
+    """
+    Liste les flavors disponibles dans la région OVH configurée.
+    Utilise l'API Nova Compute via openstacksdk.
+    """
+    conn = _get_openstack_connection()
+    try:
+        flavors = []
+        for flavor in conn.compute.flavors(details=True):
+            if flavor.disk == 0:
+                continue
+            flavors.append({
+                "id": flavor.id,
+                "name": flavor.name,
+                "vcpus": flavor.vcpus,
+                "ram_mb": flavor.ram,
+                "disk_gb": flavor.disk,
+                "is_public": flavor.is_public,
+            })
+        flavors.sort(key=lambda f: (f["disk_gb"], f["ram_mb"]))
+        logger.info(f"{len(flavors)} flavors récupérés depuis Nova")
+        return flavors
+
+    except SDKException as e:
+        logger.error(f"Erreur listage flavors Nova : {e}")
         raise

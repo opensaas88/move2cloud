@@ -23,6 +23,12 @@ class TaskStatus(str, Enum):
     FAILED = "failed"
 
 
+class OSType(str, Enum):
+    """Type de système d'exploitation du guest VM."""
+    LINUX = "linux"
+    WINDOWS = "windows"
+
+
 # ──────────────────────────────────────────────
 #  Credentials & Configuration
 # ──────────────────────────────────────────────
@@ -113,8 +119,12 @@ class ConversionRequest(BaseModel):
     min_disk_gb: int = Field(default=0, description="Taille minimale du disque en Go")
     min_ram_mb: int = Field(default=0, description="RAM minimale en Mo")
     disk_bus: str = Field(
-        default="ide",
-        description="Bus disque Glance : ide (compatible VMware), scsi (performant OVH)"
+        default="scsi",
+        description="Bus disque Glance : scsi (performant OVH, recommandé), ide (compatible legacy)"
+    )
+    os_type: str = Field(
+        default="linux",
+        description="Type d'OS : linux ou windows (affecte les propriétés Glance)"
     )
 
 
@@ -128,6 +138,16 @@ class TaskInfo(BaseModel):
     image_name: Optional[str] = None
     glance_image_id: Optional[str] = None
     error: Optional[str] = None
+
+
+class FlavorInfo(BaseModel):
+    """Informations sur un flavor OVHcloud."""
+    id: str
+    name: str
+    vcpus: int
+    ram_mb: int
+    disk_gb: int
+    is_public: bool = True
 
 
 # ──────────────────────────────────────────────
