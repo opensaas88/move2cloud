@@ -22,6 +22,18 @@ from app.models.schemas import S3Credentials
 
 logger = logging.getLogger(__name__)
 
+
+class S3ObjectNotFoundError(Exception):
+    """Raised when an S3 object does not exist."""
+    def __init__(self, bucket: str, key: str):
+        self.bucket = bucket
+        self.key = key
+        super().__init__(
+            f"Fichier '{key}' introuvable dans le bucket '{bucket}'. "
+            f"Vérifiez que le fichier a été uploadé avec succès."
+        )
+
+
 # Mapping des régions OVH vers les endpoints S3
 OVH_S3_ENDPOINTS = {
     "gra": "https://s3.gra.cloud.ovh.net",
@@ -196,6 +208,27 @@ def abort_multipart_upload(s3_key: str, upload_id: str):
         logger.warning(f"Erreur lors de l'annulation multipart : {e}")
 
 
+def check_object_exists(s3_key: str) -> dict:
+    """
+    Vérifie qu'un objet existe dans S3 et retourne ses métadonnées.
+
+    Returns:
+        dict avec ContentLength, ContentType, etc. (réponse head_object)
+
+    Raises:
+        S3ObjectNotFoundError: Si l'objet n'existe pas
+    """
+    client = _get_s3_client()
+    bucket = config_store.s3.bucket_name
+
+    try:
+        return client.head_object(Bucket=bucket, Key=s3_key)
+    except ClientError as e:
+        if e.response["ResponseMetadata"]["HTTPStatusCode"] == 404:
+            raise S3ObjectNotFoundError(bucket, s3_key) from e
+        raise
+
+
 def download_from_s3(s3_key: str, local_path: str, progress_callback=None):
     """
     Télécharge un fichier S3 vers le système de fichiers local.
@@ -210,8 +243,8 @@ def download_from_s3(s3_key: str, local_path: str, progress_callback=None):
     bucket = config_store.s3.bucket_name
 
     try:
-        # Récupérer la taille pour le suivi de progression
-        head = client.head_object(Bucket=bucket, Key=s3_key)
+        # Vérifier l'existence et récupérer la taille pour le suivi de progression
+        head = check_object_exists(s3_key)
         total_size = head["ContentLength"]
         logger.info(f"Téléchargement de ovh-s3://{bucket}/{s3_key} ({total_size} octets)")
 
@@ -235,6 +268,9 @@ def download_from_s3(s3_key: str, local_path: str, progress_callback=None):
         logger.info(f"Téléchargement terminé : {local_path}")
         return total_size
 
+    except S3ObjectNotFoundError:
+        logger.error(f"Objet S3 introuvable : {s3_key}")
+        raise
     except ClientError as e:
         logger.error(f"Erreur de téléchargement S3 : {e}")
         raise
