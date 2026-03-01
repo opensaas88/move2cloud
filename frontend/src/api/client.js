@@ -79,13 +79,14 @@ export const getUploadConfig = () =>
 // ──────────────────────────────────────────────
 
 /** Lancer une conversion */
-export const startConversion = (s3Key, imageName, minDiskGb = 0, minRamMb = 0, diskBus = 'ide') =>
+export const startConversion = (s3Key, imageName, minDiskGb = 0, minRamMb = 0, diskBus = 'scsi', osType = 'linux') =>
   api.post('/conversion/start', {
     s3_key: s3Key,
     image_name: imageName,
     min_disk_gb: minDiskGb,
     min_ram_mb: minRamMb,
     disk_bus: diskBus,
+    os_type: osType,
   })
 
 /** Récupérer le statut d'une tâche */
@@ -95,6 +96,10 @@ export const getTaskStatus = (taskId) =>
 /** Lister toutes les tâches */
 export const listTasks = () =>
   api.get('/conversion/tasks')
+
+/** Lister les flavors OVHcloud disponibles */
+export const listFlavors = () =>
+  api.get('/conversion/flavors')
 
 // ──────────────────────────────────────────────
 //  Upload direct vers S3 (depuis le navigateur)

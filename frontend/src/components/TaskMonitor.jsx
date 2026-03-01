@@ -9,9 +9,10 @@
 import { useState, useEffect, useRef } from 'react'
 import {
   Play, RefreshCw, CheckCircle2, XCircle, Clock,
-  Download, Cog, CloudUpload, Loader2, ArrowRight, Sparkles
+  Download, Cog, CloudUpload, Loader2, ArrowRight, Sparkles,
+  AlertTriangle, Monitor
 } from 'lucide-react'
-import { startConversion, getTaskStatus, listS3Objects } from '../api/client'
+import { startConversion, getTaskStatus, listS3Objects, listFlavors } from '../api/client'
 
 // Mapping des statuts vers les étapes visuelles
 const STEPS = [
@@ -37,7 +38,11 @@ export default function TaskMonitor({ uploadedFile }) {
   const [imageName, setImageName] = useState('')
   const [minDiskGb, setMinDiskGb] = useState(50)
   const [minRamMb, setMinRamMb] = useState(0)
-  const [diskBus, setDiskBus] = useState('ide')
+  const [diskBus, setDiskBus] = useState('scsi')
+  const [osType, setOsType] = useState('linux')
+  const [flavors, setFlavors] = useState([])
+  const [selectedFlavor, setSelectedFlavor] = useState(null)
+  const [flavorsLoading, setFlavorsLoading] = useState(false)
   const [launching, setLaunching] = useState(false)
   const [tasks, setTasks] = useState([]) // Liste des tâches actives
   const pollingRef = useRef(null)
@@ -52,9 +57,10 @@ export default function TaskMonitor({ uploadedFile }) {
     }
   }, [uploadedFile])
 
-  // Charger les objets S3 au montage
+  // Charger les objets S3 et les flavors au montage
   useEffect(() => {
     loadS3Objects()
+    loadFlavors()
   }, [])
 
   // Polling des tâches actives
@@ -106,13 +112,36 @@ export default function TaskMonitor({ uploadedFile }) {
     }
   }
 
+  const loadFlavors = async () => {
+    setFlavorsLoading(true)
+    try {
+      const res = await listFlavors()
+      setFlavors(res.data || [])
+    } catch {
+      // OVH pas encore configuré, ignorer
+    } finally {
+      setFlavorsLoading(false)
+    }
+  }
+
+  const handleFlavorSelect = (flavorId) => {
+    const flavor = flavors.find(f => f.id === flavorId)
+    if (flavor) {
+      setSelectedFlavor(flavor)
+      setMinDiskGb(flavor.disk_gb)
+      setMinRamMb(flavor.ram_mb)
+    } else {
+      setSelectedFlavor(null)
+    }
+  }
+
   // ── Lancer la conversion ──────────────────
   const handleStartConversion = async () => {
     if (!selectedKey || !imageName) return
     setLaunching(true)
 
     try {
-      const res = await startConversion(selectedKey, imageName, minDiskGb, minRamMb, diskBus)
+      const res = await startConversion(selectedKey, imageName, minDiskGb, minRamMb, diskBus, osType)
       setTasks(prev => [res.data, ...prev])
     } catch (err) {
       console.error('Erreur lancement conversion :', err)
@@ -275,8 +304,19 @@ export default function TaskMonitor({ uploadedFile }) {
           />
         </div>
 
-        {/* Options : bus disque + disque min + RAM */}
-        <div className="grid grid-cols-3 gap-3">
+        {/* Options : type d'OS + bus disque */}
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-gray-400 uppercase tracking-wider">
+              Type d'OS
+            </label>
+            <select value={osType} onChange={(e) => setOsType(e.target.value)}
+              className="w-full px-3 py-2.5 bg-surface-900/80 border border-white/[0.06]
+              rounded-lg text-sm text-gray-200 hover:border-white/10 focus:border-accent-500/40 transition-all">
+              <option value="linux">Linux</option>
+              <option value="windows">Windows</option>
+            </select>
+          </div>
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-gray-400 uppercase tracking-wider">
               Bus disque
@@ -284,15 +324,82 @@ export default function TaskMonitor({ uploadedFile }) {
             <select value={diskBus} onChange={(e) => setDiskBus(e.target.value)}
               className="w-full px-3 py-2.5 bg-surface-900/80 border border-white/[0.06]
               rounded-lg text-sm text-gray-200 hover:border-white/10 focus:border-accent-500/40 transition-all">
-              <option value="ide">IDE — compatible</option>
-              <option value="scsi">SCSI virtio</option>
+              <option value="scsi">SCSI virtio (recommandé OVH)</option>
+              <option value="ide">IDE — compatible legacy</option>
             </select>
           </div>
+        </div>
+
+        {/* Avertissement virtio-win pour Windows + SCSI */}
+        {osType === 'windows' && diskBus === 'scsi' && (
+          <div className="flex items-start gap-2 px-3 py-2.5 bg-amber-400/5 border border-amber-400/10
+            rounded-lg text-xs text-amber-400">
+            <AlertTriangle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
+            <div>
+              <p className="font-medium">Pilotes virtio-win requis</p>
+              <p className="text-amber-400/70 mt-0.5">
+                Windows en mode SCSI+virtio-scsi nécessite les pilotes
+                <span className="font-mono"> virtio-win</span> installés dans le guest.
+                Sans ces pilotes, la VM ne détectera pas le disque au boot.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Sélecteur de flavor OVHcloud */}
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-gray-400 uppercase tracking-wider">
+            Flavor OVHcloud cible
+          </label>
+          <select
+            value={selectedFlavor?.id || ''}
+            onChange={(e) => handleFlavorSelect(e.target.value)}
+            className="w-full px-3 py-2.5 bg-surface-900/80 border border-white/[0.06]
+            rounded-lg text-sm text-gray-200 hover:border-white/10 focus:border-accent-500/40 transition-all">
+            <option value="">Personnalisé (saisie manuelle)</option>
+            {flavors.map(f => (
+              <option key={f.id} value={f.id}>
+                {f.name} — {f.vcpus} vCPU, {f.ram_mb} Mo RAM, {f.disk_gb} Go disque
+              </option>
+            ))}
+          </select>
+          {flavorsLoading && (
+            <p className="text-[11px] text-gray-600 flex items-center gap-1">
+              <Loader2 className="w-3 h-3 animate-spin" /> Chargement des flavors...
+            </p>
+          )}
+        </div>
+
+        {/* Indicateur du flavor compatible le plus petit */}
+        {!selectedFlavor && minDiskGb > 0 && flavors.length > 0 && (() => {
+          const matching = flavors.filter(f => f.disk_gb >= minDiskGb && f.ram_mb >= minRamMb)
+          const best = matching.length > 0 ? matching[0] : null
+          return best ? (
+            <div className="flex items-center gap-2 px-3 py-2 bg-accent-500/5 border border-accent-500/10
+              rounded-lg text-xs text-accent-400">
+              <Monitor className="w-3.5 h-3.5 flex-shrink-0" />
+              <span>
+                Flavor compatible le plus petit :
+                <span className="font-mono font-medium ml-1">{best.name}</span>
+                {' '}({best.disk_gb} Go, {best.ram_mb} Mo RAM, {best.vcpus} vCPU)
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 px-3 py-2 bg-red-400/5 border border-red-400/10
+              rounded-lg text-xs text-red-400">
+              <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
+              <span>Aucun flavor OVH ne correspond à {minDiskGb} Go / {minRamMb} Mo</span>
+            </div>
+          )
+        })()}
+
+        {/* Disque cible + RAM min */}
+        <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-gray-400 uppercase tracking-wider">
               Disque cible (Go)
             </label>
-            <input type="number" value={minDiskGb} onChange={(e) => setMinDiskGb(+e.target.value)}
+            <input type="number" value={minDiskGb} onChange={(e) => { setMinDiskGb(+e.target.value); setSelectedFlavor(null) }}
               min={0} placeholder="50"
               className="w-full px-3 py-2.5 bg-surface-900/80 border border-white/[0.06]
               rounded-lg text-sm text-gray-200 hover:border-white/10 focus:border-accent-500/40 transition-all" />
@@ -301,7 +408,7 @@ export default function TaskMonitor({ uploadedFile }) {
             <label className="text-xs font-medium text-gray-400 uppercase tracking-wider">
               RAM min (Mo)
             </label>
-            <input type="number" value={minRamMb} onChange={(e) => setMinRamMb(+e.target.value)}
+            <input type="number" value={minRamMb} onChange={(e) => { setMinRamMb(+e.target.value); setSelectedFlavor(null) }}
               min={0} className="w-full px-3 py-2.5 bg-surface-900/80 border border-white/[0.06]
               rounded-lg text-sm text-gray-200 hover:border-white/10 focus:border-accent-500/40 transition-all" />
           </div>
@@ -328,12 +435,16 @@ export default function TaskMonitor({ uploadedFile }) {
         {/* Info métadonnées OVH */}
         <div className="space-y-1">
           <p className="text-[11px] text-gray-600 text-center">
-            Propriétés Glance : <span className="font-mono">hw_disk_bus={diskBus}</span>
+            Propriétés Glance :
+            <span className="font-mono"> hw_disk_bus={diskBus}</span>
             {diskBus === 'scsi' && <> · <span className="font-mono">hw_scsi_model=virtio-scsi</span></>}
+            {' '}· <span className="font-mono">hw_vif_model=virtio</span>
+            {' '}· <span className="font-mono">os_type={osType}</span>
+            {' '}· <span className="font-mono">hw_qemu_guest_agent=yes</span>
             {' '}· <span className="font-mono">disk_format=qcow2</span>
           </p>
           <p className="text-[11px] text-amber-500/70 text-center">
-            💡 "Disque cible" réduit la taille virtuelle au flavor OVH voulu (ex: 50 pour un flavor 50 Go).
+            "Disque cible" réduit la taille virtuelle au flavor OVH voulu.
             Les données réelles de la VM doivent tenir dans cette taille.
           </p>
         </div>

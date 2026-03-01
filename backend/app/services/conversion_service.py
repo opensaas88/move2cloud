@@ -189,7 +189,8 @@ async def run_conversion_pipeline(
     image_name: str,
     min_disk_gb: int = 0,
     min_ram_mb: int = 0,
-    disk_bus: str = "ide",
+    disk_bus: str = "scsi",
+    os_type: str = "linux",
 ):
     """
     Pipeline complet de conversion exécuté en tâche de fond.
@@ -340,6 +341,7 @@ async def run_conversion_pipeline(
                 min_disk_gb=min_disk_gb,
                 min_ram_mb=min_ram_mb,
                 disk_bus=disk_bus,
+                os_type=os_type,
             ),
         )
 
@@ -381,7 +383,8 @@ def create_conversion_task(
     image_name: str,
     min_disk_gb: int = 0,
     min_ram_mb: int = 0,
-    disk_bus: str = "ide",
+    disk_bus: str = "scsi",
+    os_type: str = "linux",
 ) -> TaskInfo:
     """
     Crée une nouvelle tâche de conversion et retourne ses informations.
