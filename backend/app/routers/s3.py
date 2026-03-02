@@ -8,9 +8,9 @@ Deux modes d'upload :
   - Multipart : Pour les fichiers > 5 Go (découpage en parties de 100 Mo)
 
 Endpoints OVHcloud S3-compatible :
-  - s3.gra.cloud.ovh.net (Gravelines)
-  - s3.sbg.cloud.ovh.net (Strasbourg)
-  - s3.rbx.cloud.ovh.net (Roubaix)
+  - s3.gra.io.cloud.ovh.net (Gravelines)
+  - s3.sbg.io.cloud.ovh.net (Strasbourg)
+  - s3.rbx.io.cloud.ovh.net (Roubaix)
 """
 
 import logging

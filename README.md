@@ -30,7 +30,7 @@
 
 **Points clés :**
 - L'upload du VMDK va **directement du navigateur vers OVH Object Storage** via des URLs pré-signées (pas de transit par le backend → pas d'OOM).
-- OVHcloud Object Storage est **compatible S3** (endpoints : `s3.gra.cloud.ovh.net`, `s3.sbg.cloud.ovh.net`, `s3.rbx.cloud.ovh.net`).
+- OVHcloud Object Storage est **compatible S3** (endpoints : `s3.gra.io.cloud.ovh.net`, `s3.sbg.io.cloud.ovh.net`, `s3.rbx.io.cloud.ovh.net`).
 - La conversion est exécutée en **tâche de fond** (`asyncio.create_task`) → pas de timeout HTTP.
 - Les propriétés Glance `hw_disk_bus=scsi` et `hw_scsi_model=virtio-scsi` sont appliquées automatiquement.
 

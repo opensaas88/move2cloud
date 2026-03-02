@@ -39,7 +39,7 @@ export default function Settings({ onConfigured }) {
   // ── État des formulaires ──────────────────
   const [s3, setS3] = useState({
     access_key: '', secret_key: '', region: 'gra', bucket_name: '',
-    endpoint_url: 'https://s3.gra.cloud.ovh.net'
+    endpoint_url: 'https://s3.gra.io.cloud.ovh.net'
   })
   const [ovh, setOvh] = useState({
     auth_url: 'https://auth.cloud.ovh.net/v3',
@@ -68,9 +68,9 @@ export default function Settings({ onConfigured }) {
 
   // Mapping région → endpoint OVH
   const OVH_S3_REGIONS = {
-    gra: { label: 'Gravelines (GRA)', endpoint: 'https://s3.gra.cloud.ovh.net' },
-    sbg: { label: 'Strasbourg (SBG)', endpoint: 'https://s3.sbg.cloud.ovh.net' },
-    rbx: { label: 'Roubaix (RBX)', endpoint: 'https://s3.rbx.cloud.ovh.net' },
+    gra: { label: 'Gravelines (GRA)', endpoint: 'https://s3.gra.io.cloud.ovh.net' },
+    sbg: { label: 'Strasbourg (SBG)', endpoint: 'https://s3.sbg.io.cloud.ovh.net' },
+    rbx: { label: 'Roubaix (RBX)', endpoint: 'https://s3.rbx.io.cloud.ovh.net' },
   }
 
   // Synchroniser l'endpoint quand la région change

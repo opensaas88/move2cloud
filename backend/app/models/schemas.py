@@ -40,7 +40,7 @@ class S3Credentials(BaseModel):
     region: str = Field(default="gra", description="Région OVH (gra, sbg, rbx)")
     bucket_name: str = Field(..., description="Nom du bucket Object Storage")
     endpoint_url: str = Field(
-        default="https://s3.gra.cloud.ovh.net",
+        default="https://s3.gra.io.cloud.ovh.net",
         description="Endpoint S3 OVHcloud"
     )
 

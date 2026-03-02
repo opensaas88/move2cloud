@@ -6,9 +6,9 @@ vers le stockage objet sans transiter par le backend, ce qui est critique
 pour les fichiers volumineux (>50 Go).
 
 Endpoints OVHcloud S3 :
-  - https://s3.gra.cloud.ovh.net  (Gravelines)
-  - https://s3.sbg.cloud.ovh.net  (Strasbourg)
-  - https://s3.rbx.cloud.ovh.net  (Roubaix)
+  - https://s3.gra.io.cloud.ovh.net  (Gravelines)
+  - https://s3.sbg.io.cloud.ovh.net  (Strasbourg)
+  - https://s3.rbx.io.cloud.ovh.net  (Roubaix)
 """
 
 import math
@@ -36,9 +36,9 @@ class S3ObjectNotFoundError(Exception):
 
 # Mapping des régions OVH vers les endpoints S3
 OVH_S3_ENDPOINTS = {
-    "gra": "https://s3.gra.cloud.ovh.net",
-    "sbg": "https://s3.sbg.cloud.ovh.net",
-    "rbx": "https://s3.rbx.cloud.ovh.net",
+    "gra": "https://s3.gra.io.cloud.ovh.net",
+    "sbg": "https://s3.sbg.io.cloud.ovh.net",
+    "rbx": "https://s3.rbx.io.cloud.ovh.net",
 }
 
 
