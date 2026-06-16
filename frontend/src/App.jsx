@@ -5,12 +5,15 @@
  *   1. Configuration (credentials S3 + OVH)
  *   2. Upload (envoi du VMDK vers S3)
  *   3. Conversion & Import (VMDK → QCOW2 → Glance)
+ *
+ * Look & feel : tableau de bord clair et épuré (cartes blanches,
+ * ombres douces, badges d'icônes arrondis, accent vert émeraude).
  */
 
 import { useState } from 'react'
 import {
   Settings as SettingsIcon, Upload, Workflow,
-  ChevronRight, Cloud, Server
+  Cloud, Check, ArrowRight
 } from 'lucide-react'
 import SettingsPanel from './components/Settings'
 import UploadPanel from './components/Upload'
@@ -18,9 +21,9 @@ import TaskMonitor from './components/TaskMonitor'
 
 // Définition des étapes du workflow
 const TABS = [
-  { id: 'settings',   label: 'Configuration', icon: SettingsIcon },
-  { id: 'upload',     label: 'Upload VMDK',   icon: Upload },
-  { id: 'conversion', label: 'Conversion',    icon: Workflow },
+  { id: 'settings',   label: 'Configuration', hint: 'Credentials S3 & OpenStack', icon: SettingsIcon },
+  { id: 'upload',     label: 'Upload VMDK',   hint: 'Envoi vers Object Storage',  icon: Upload },
+  { id: 'conversion', label: 'Conversion',    hint: 'QCOW2 → Glance',             icon: Workflow },
 ]
 
 export default function App() {
@@ -36,116 +39,106 @@ export default function App() {
 
   const handleFileUploaded = (fileInfo) => {
     setUploadedFile(fileInfo)
-    // Passer automatiquement à l'étape conversion après un court délai
     setTimeout(() => setActiveTab('conversion'), 800)
   }
 
+  const activeIdx = TABS.findIndex(t => t.id === activeTab)
+  const isComplete = (id) =>
+    (id === 'settings' && configured) || (id === 'upload' && !!uploadedFile)
+  const isEnabled = (id) =>
+    id === 'settings' || ((id === 'upload' || id === 'conversion') && configured)
+
   return (
-    <div className="min-h-screen bg-surface-950 relative overflow-hidden">
-      {/* ── Fond décoratif ─────────────────────── */}
-      <div className="fixed inset-0 pointer-events-none">
-        {/* Gradient mesh subtil */}
-        <div className="absolute top-0 left-1/4 w-[600px] h-[600px]
-          bg-accent-600/[0.03] rounded-full blur-[120px]" />
-        <div className="absolute bottom-0 right-1/4 w-[500px] h-[500px]
-          bg-ovh/[0.03] rounded-full blur-[100px]" />
-        {/* Grille de points */}
-        <div className="absolute inset-0 opacity-[0.015]"
-          style={{
-            backgroundImage: 'radial-gradient(circle, white 1px, transparent 1px)',
-            backgroundSize: '32px 32px'
-          }}
-        />
-      </div>
-
-      {/* ── Layout principal ───────────────────── */}
-      <div className="relative z-10 max-w-2xl mx-auto px-4 py-8 md:py-12">
-
-        {/* ── Header ───────────────────────────── */}
-        <header className="text-center mb-8 space-y-3">
-          {/* Logo animé */}
-          <div className="flex items-center justify-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-xl bg-sky-500/10 border border-sky-500/20
-              flex items-center justify-center">
-              <Cloud className="w-5 h-5 text-sky-400" />
+    <div className="min-h-screen">
+      {/* ── Barre supérieure ─────────────────────── */}
+      <header className="sticky top-0 z-20 bg-white/80 backdrop-blur-md border-b border-gray-100">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="icon-badge w-10 h-10 bg-brand-50 border border-brand-100">
+              <Cloud className="w-5 h-5 text-brand-500" />
             </div>
-            <div className="flex items-center gap-1 text-gray-600">
-              <ChevronRight className="w-4 h-4" />
-              <ChevronRight className="w-4 h-4 -ml-2" />
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-ovh/10 border border-ovh-light/20
-              flex items-center justify-center">
-              <Server className="w-5 h-5 text-ovh-light" />
+            <div className="leading-tight">
+              <h1 className="text-[15px] font-bold text-gray-900 tracking-tight">
+                Cloud Migration
+              </h1>
+              <p className="text-xs text-gray-400">VMware VMDK → OVHcloud</p>
             </div>
           </div>
 
-          <h1 className="text-2xl font-bold text-white tracking-tight">
+          {/* Pastilles de statut */}
+          <div className="hidden sm:flex items-center gap-2">
+            <StatusPill ok={configured} label="Config" />
+            <StatusPill ok={!!uploadedFile} label="Upload" />
+          </div>
+        </div>
+      </header>
+
+      {/* ── Contenu principal ────────────────────── */}
+      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
+
+        {/* ── En-tête de page ────────────────────── */}
+        <div className="text-center mb-10 animate-slide-up">
+          <div className="icon-badge w-16 h-16 bg-brand-50 border border-brand-100 mx-auto mb-5">
+            <Cloud className="w-8 h-8 text-brand-500" strokeWidth={1.75} />
+          </div>
+          <h2 className="text-3xl font-bold text-gray-900 tracking-tight">
             Cloud Migration Tool
-          </h1>
-          <p className="text-sm text-gray-500 max-w-md mx-auto">
-            Migrez vos images VMware <span className="font-mono text-gray-400">.vmdk</span> vers
-            OVHcloud Public Cloud — via Object Storage (S3), conversion QCOW2,
-            et import automatique dans Glance.
+          </h2>
+          <p className="text-[15px] text-gray-400 mt-2 max-w-md mx-auto">
+            Migrez vos images VMware{' '}
+            <span className="font-mono text-gray-500">.vmdk</span> vers OVHcloud
+            Public Cloud — Object Storage, conversion QCOW2 et import Glance.
           </p>
-        </header>
+        </div>
 
-        {/* ── Navigation par onglets ────────────── */}
-        <nav className="flex items-center gap-1 p-1 bg-surface-900/50 border border-white/[0.04]
-          rounded-xl mb-6">
+        {/* ── Stepper horizontal ─────────────────── */}
+        <nav className="flex items-center mb-8">
           {TABS.map((tab, idx) => {
-            const Icon = tab.icon
-            const isActive = activeTab === tab.id
-            const isEnabled = tab.id === 'settings' ||
-              (tab.id === 'upload' && configured) ||
-              (tab.id === 'conversion' && configured)
-
+            const done = isComplete(tab.id)
+            const active = activeTab === tab.id
+            const enabled = isEnabled(tab.id)
             return (
-              <button
-                key={tab.id}
-                onClick={() => isEnabled && setActiveTab(tab.id)}
-                disabled={!isEnabled}
-                className={`flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg
-                  text-xs font-medium transition-all duration-200
-                  ${isActive
-                    ? 'bg-white/[0.06] text-white shadow-sm'
-                    : isEnabled
-                      ? 'text-gray-500 hover:text-gray-300 hover:bg-white/[0.02]'
-                      : 'text-gray-700 cursor-not-allowed'
-                  }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{tab.label}</span>
-                {/* Badge de complétion */}
-                {tab.id === 'settings' && configured && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              <div key={tab.id} className="flex items-center flex-1 last:flex-none">
+                <button
+                  onClick={() => enabled && setActiveTab(tab.id)}
+                  disabled={!enabled}
+                  className={`group flex items-center gap-3 ${enabled ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+                >
+                  <span
+                    className={`icon-badge w-10 h-10 text-sm font-semibold border transition-all duration-200
+                      ${done
+                        ? 'bg-brand-500 border-brand-500 text-white'
+                        : active
+                          ? 'bg-white border-brand-400 text-brand-600 shadow-card ring-4 ring-brand-50'
+                          : enabled
+                            ? 'bg-white border-gray-200 text-gray-400 group-hover:border-gray-300'
+                            : 'bg-gray-50 border-gray-200 text-gray-300'}`}
+                  >
+                    {done ? <Check className="w-5 h-5" /> : idx + 1}
+                  </span>
+                  <span className="hidden sm:block text-left">
+                    <span className={`block text-sm font-semibold leading-tight
+                      ${active || done ? 'text-gray-900' : 'text-gray-400'}`}>
+                      {tab.label}
+                    </span>
+                    <span className="block text-xs text-gray-400">{tab.hint}</span>
+                  </span>
+                </button>
+                {idx < TABS.length - 1 && (
+                  <div className="flex-1 h-px mx-3 sm:mx-4 bg-gray-200 relative overflow-hidden">
+                    <div
+                      className={`absolute inset-0 bg-brand-500 transition-transform duration-500 origin-left
+                        ${activeIdx > idx || isComplete(tab.id) ? 'scale-x-100' : 'scale-x-0'}`}
+                    />
+                  </div>
                 )}
-                {tab.id === 'upload' && uploadedFile && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                )}
-              </button>
+              </div>
             )
           })}
         </nav>
 
-        {/* ── Indicateur de progression workflow ── */}
-        <div className="flex items-center gap-2 mb-6 px-1">
-          {TABS.map((tab, idx) => (
-            <div key={tab.id} className="flex items-center gap-2 flex-1">
-              <div className={`h-0.5 flex-1 rounded-full transition-all duration-500
-                ${(tab.id === 'settings' && configured) ||
-                  (tab.id === 'upload' && uploadedFile)
-                  ? 'bg-emerald-500/50'
-                  : activeTab === tab.id
-                    ? 'bg-accent-500/50'
-                    : 'bg-white/[0.04]'
-                }`}
-              />
-            </div>
-          ))}
-        </div>
-
-        {/* ── Contenu de l'onglet actif ────────── */}
-        <main>
+        {/* ── Panneau actif ──────────────────────── */}
+        <div key={activeTab}>
           {activeTab === 'settings' && (
             <SettingsPanel onConfigured={handleConfigured} />
           )}
@@ -155,13 +148,32 @@ export default function App() {
           {activeTab === 'conversion' && (
             <TaskMonitor uploadedFile={uploadedFile} />
           )}
-        </main>
+        </div>
 
-        {/* ── Footer ──────────────────────────── */}
-        <footer className="mt-12 text-center text-[11px] text-gray-700">
-          Cloud Migration Tool — POC · FastAPI + React · OVH Object Storage → QCOW2 → Glance
+        {/* ── Pied de page ───────────────────────── */}
+        <footer className="mt-14 flex items-center justify-center gap-2 text-xs text-gray-400">
+          <span>FastAPI + React</span>
+          <span className="text-gray-300">·</span>
+          <span className="flex items-center gap-1">
+            Object Storage <ArrowRight className="w-3 h-3" /> QCOW2 <ArrowRight className="w-3 h-3" /> Glance
+          </span>
         </footer>
-      </div>
+      </main>
     </div>
+  )
+}
+
+/** Petite pastille de statut affichée dans la barre supérieure. */
+function StatusPill({ ok, label }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border
+        ${ok
+          ? 'bg-brand-50 border-brand-100 text-brand-600'
+          : 'bg-gray-50 border-gray-200 text-gray-400'}`}
+    >
+      <span className={`w-1.5 h-1.5 rounded-full ${ok ? 'bg-brand-500' : 'bg-gray-300'}`} />
+      {label}
+    </span>
   )
 }
