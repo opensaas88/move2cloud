@@ -8,7 +8,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import {
-  Play, RefreshCw, CheckCircle2, XCircle, Clock,
+  Play, RefreshCw, CheckCircle2, XCircle,
   Download, Cog, CloudUpload, Loader2, ArrowRight, Sparkles,
   AlertTriangle, Monitor
 } from 'lucide-react'
@@ -16,18 +16,18 @@ import { startConversion, getTaskStatus, listS3Objects, listFlavors } from '../a
 
 // Mapping des statuts vers les étapes visuelles
 const STEPS = [
-  { key: 'downloading',      label: 'Téléchargement OVH',  icon: Download },
+  { key: 'downloading',      label: 'Téléchargement OVH', icon: Download },
   { key: 'converting',       label: 'Conversion QCOW2',   icon: Cog },
   { key: 'uploading_glance', label: 'Import Glance',      icon: CloudUpload },
 ]
 
-/** Couleur de fond selon le statut */
+/** Couleur de texte selon le statut */
 function statusColor(status) {
   switch (status) {
-    case 'completed': return 'text-emerald-400'
-    case 'failed':    return 'text-red-400'
-    case 'pending':   return 'text-gray-500'
-    default:          return 'text-accent-400'
+    case 'completed': return 'text-brand-600'
+    case 'failed':    return 'text-red-500'
+    case 'pending':   return 'text-gray-400'
+    default:          return 'text-accent-500'
   }
 }
 
@@ -51,7 +51,6 @@ export default function TaskMonitor({ uploadedFile }) {
   useEffect(() => {
     if (uploadedFile) {
       setSelectedKey(uploadedFile.s3Key)
-      // Générer un nom d'image par défaut
       const baseName = uploadedFile.fileName.replace(/\.vmdk$/i, '')
       setImageName(`${baseName}-migrated`)
     }
@@ -84,7 +83,6 @@ export default function TaskMonitor({ uploadedFile }) {
         )
         setTasks(updatedTasks)
 
-        // Arrêter le polling si toutes les tâches sont terminées
         const stillActive = updatedTasks.some(t =>
           !['completed', 'failed'].includes(t.status)
         )
@@ -155,14 +153,14 @@ export default function TaskMonitor({ uploadedFile }) {
     const currentStepIdx = STEPS.findIndex(s => s.key === task.status)
 
     return (
-      <div className="bg-surface-900/40 border border-white/[0.04] rounded-xl p-4 space-y-3 animate-fade-in">
+      <div className="card p-4 space-y-3 animate-fade-in">
         {/* En-tête */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-mono text-gray-500">#{task.task_id}</span>
-            <span className="text-xs font-mono text-gray-400">{task.image_name}</span>
+            <span className="text-xs font-mono text-gray-400">#{task.task_id}</span>
+            <span className="text-xs font-mono font-medium text-gray-700">{task.image_name}</span>
           </div>
-          <span className={`text-xs font-medium ${statusColor(task.status)}`}>
+          <span className={`text-xs font-semibold ${statusColor(task.status)}`}>
             {task.status === 'completed' ? 'Terminé' :
              task.status === 'failed' ? 'Échec' :
              task.status === 'pending' ? 'En attente' : 'En cours'}
@@ -181,10 +179,10 @@ export default function TaskMonitor({ uploadedFile }) {
               <div key={step.key} className="flex items-center gap-1 flex-1">
                 <div className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg flex-1 text-xs
                   transition-all duration-300
-                  ${isActive && !isFailed ? 'bg-accent-500/10 text-accent-400' :
-                    isDone ? 'bg-emerald-500/10 text-emerald-400' :
-                    isFailed ? 'bg-red-500/10 text-red-400' :
-                    'bg-white/[0.02] text-gray-600'
+                  ${isActive && !isFailed ? 'bg-accent-50 text-accent-600' :
+                    isDone ? 'bg-brand-50 text-brand-600' :
+                    isFailed ? 'bg-red-50 text-red-500' :
+                    'bg-gray-50 text-gray-400'
                   }`}>
                   {isActive && !isFailed && !isDone ? (
                     <Loader2 className="w-3 h-3 animate-spin flex-shrink-0" />
@@ -198,7 +196,7 @@ export default function TaskMonitor({ uploadedFile }) {
                   <span className="truncate">{step.label}</span>
                 </div>
                 {idx < STEPS.length - 1 && (
-                  <ArrowRight className="w-3 h-3 text-gray-700 flex-shrink-0" />
+                  <ArrowRight className="w-3 h-3 text-gray-300 flex-shrink-0" />
                 )}
               </div>
             )
@@ -207,29 +205,29 @@ export default function TaskMonitor({ uploadedFile }) {
 
         {/* Barre de progression globale */}
         <div className="space-y-1">
-          <div className="h-1 bg-surface-900 rounded-full overflow-hidden">
+          <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
             <div
               className={`h-full rounded-full transition-all duration-700 ease-out
-                ${task.status === 'completed' ? 'bg-emerald-500' :
+                ${task.status === 'completed' ? 'bg-brand-500' :
                   task.status === 'failed' ? 'bg-red-500' :
-                  'bg-gradient-to-r from-accent-600 to-accent-400'}`}
+                  'bg-gradient-to-r from-accent-500 to-accent-400'}`}
               style={{ width: `${task.progress}%` }}
             />
           </div>
-          <p className="text-[11px] text-gray-500">{task.message}</p>
+          <p className="text-[11px] text-gray-400">{task.message}</p>
         </div>
 
         {/* Résultat final */}
         {task.status === 'completed' && task.glance_image_id && (
-          <div className="flex items-center gap-2 px-3 py-2 bg-emerald-400/5 border border-emerald-400/10
-            rounded-lg text-xs text-emerald-400">
+          <div className="flex items-center gap-2 px-3 py-2 bg-brand-50 border border-brand-100
+            rounded-lg text-xs text-brand-700">
             <Sparkles className="w-3.5 h-3.5" />
             <span>Image Glance : <span className="font-mono">{task.glance_image_id}</span></span>
           </div>
         )}
 
         {task.status === 'failed' && task.error && (
-          <div className="px-3 py-2 bg-red-400/5 border border-red-400/10 rounded-lg text-xs text-red-400">
+          <div className="px-3 py-2 bg-red-50 border border-red-100 rounded-lg text-xs text-red-500">
             {task.error}
           </div>
         )}
@@ -237,35 +235,37 @@ export default function TaskMonitor({ uploadedFile }) {
     )
   }
 
+  // Flavor compatible le plus petit (calculé une seule fois par rendu)
+  const matchingFlavors = flavors.filter(f => f.disk_gb >= minDiskGb && f.ram_mb >= minRamMb)
+  const bestFlavor = matchingFlavors.length > 0 ? matchingFlavors[0] : null
+
   return (
     <div className="space-y-4 animate-slide-up">
       {/* ── Formulaire de conversion ─────────── */}
-      <div className="bg-surface-900/40 border border-white/[0.04] rounded-xl p-5 space-y-4">
-        <h3 className="text-sm font-semibold text-gray-200 flex items-center gap-2">
-          <Cog className="w-4 h-4 text-accent-400" />
-          Convertir & Importer
+      <div className="card p-6 space-y-4">
+        <h3 className="text-base font-bold text-gray-900 flex items-center gap-2.5">
+          <span className="icon-badge w-9 h-9 bg-brand-50 border border-brand-100">
+            <Cog className="w-5 h-5 text-brand-500" />
+          </span>
+          Convertir &amp; Importer
         </h3>
 
         {/* Sélection du fichier S3 */}
         <div className="space-y-1.5">
-          <label className="text-xs font-medium text-gray-400 uppercase tracking-wider">
-            Fichier VMDK source (Object Storage)
-          </label>
+          <label className="field-label">Fichier VMDK source (Object Storage)</label>
           <div className="flex gap-2">
             <input
               type="text"
               value={selectedKey}
               onChange={(e) => setSelectedKey(e.target.value)}
               placeholder="vmdk-uploads/mon-image.vmdk"
-              className="flex-1 px-3 py-2.5 bg-surface-900/80 border border-white/[0.06] rounded-lg
-                text-sm font-mono text-gray-200 placeholder-gray-600
-                hover:border-white/10 focus:border-accent-500/40 transition-all"
+              className="input-field flex-1 font-mono"
             />
             <button onClick={loadS3Objects}
-              className="px-3 py-2.5 bg-white/[0.03] border border-white/[0.06] rounded-lg
-                hover:bg-white/[0.06] transition-colors"
+              className="px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl
+                hover:bg-gray-100 hover:border-gray-300 transition-colors"
               title="Rafraîchir la liste S3">
-              <RefreshCw className="w-4 h-4 text-gray-400" />
+              <RefreshCw className="w-4 h-4 text-gray-500" />
             </button>
           </div>
           {/* Liste déroulante des fichiers S3 */}
@@ -275,10 +275,10 @@ export default function TaskMonitor({ uploadedFile }) {
                 <button
                   key={obj.key}
                   onClick={() => setSelectedKey(obj.key)}
-                  className={`px-2 py-1 rounded text-[11px] font-mono transition-colors
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono border transition-colors
                     ${selectedKey === obj.key
-                      ? 'bg-accent-500/15 text-accent-400 border border-accent-500/20'
-                      : 'bg-white/[0.03] text-gray-500 border border-white/[0.04] hover:text-gray-300'
+                      ? 'bg-brand-50 text-brand-600 border-brand-200'
+                      : 'bg-gray-50 text-gray-500 border-gray-200 hover:text-gray-700 hover:border-gray-300'
                     }`}
                 >
                   {obj.key.split('/').pop()}
@@ -290,40 +290,28 @@ export default function TaskMonitor({ uploadedFile }) {
 
         {/* Nom de l'image Glance */}
         <div className="space-y-1.5">
-          <label className="text-xs font-medium text-gray-400 uppercase tracking-wider">
-            Nom de l'image dans Glance
-          </label>
+          <label className="field-label">Nom de l'image dans Glance</label>
           <input
             type="text"
             value={imageName}
             onChange={(e) => setImageName(e.target.value)}
             placeholder="mon-image-migrated"
-            className="w-full px-3 py-2.5 bg-surface-900/80 border border-white/[0.06] rounded-lg
-              text-sm text-gray-200 placeholder-gray-600
-              hover:border-white/10 focus:border-accent-500/40 transition-all"
+            className="input-field"
           />
         </div>
 
         {/* Options : type d'OS + bus disque */}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3.5">
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-gray-400 uppercase tracking-wider">
-              Type d'OS
-            </label>
-            <select value={osType} onChange={(e) => setOsType(e.target.value)}
-              className="w-full px-3 py-2.5 bg-surface-900/80 border border-white/[0.06]
-              rounded-lg text-sm text-gray-200 hover:border-white/10 focus:border-accent-500/40 transition-all">
+            <label className="field-label">Type d'OS</label>
+            <select value={osType} onChange={(e) => setOsType(e.target.value)} className="input-field">
               <option value="linux">Linux</option>
               <option value="windows">Windows</option>
             </select>
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-gray-400 uppercase tracking-wider">
-              Bus disque
-            </label>
-            <select value={diskBus} onChange={(e) => setDiskBus(e.target.value)}
-              className="w-full px-3 py-2.5 bg-surface-900/80 border border-white/[0.06]
-              rounded-lg text-sm text-gray-200 hover:border-white/10 focus:border-accent-500/40 transition-all">
+            <label className="field-label">Bus disque</label>
+            <select value={diskBus} onChange={(e) => setDiskBus(e.target.value)} className="input-field">
               <option value="scsi">SCSI virtio (recommandé OVH)</option>
               <option value="ide">IDE — compatible legacy</option>
             </select>
@@ -332,12 +320,12 @@ export default function TaskMonitor({ uploadedFile }) {
 
         {/* Avertissement virtio-win pour Windows + SCSI */}
         {osType === 'windows' && diskBus === 'scsi' && (
-          <div className="flex items-start gap-2 px-3 py-2.5 bg-amber-400/5 border border-amber-400/10
-            rounded-lg text-xs text-amber-400">
-            <AlertTriangle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
+          <div className="flex items-start gap-2 px-3.5 py-2.5 bg-amber-50 border border-amber-100
+            rounded-xl text-xs text-amber-700">
+            <AlertTriangle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-amber-500" />
             <div>
-              <p className="font-medium">Pilotes virtio-win requis</p>
-              <p className="text-amber-400/70 mt-0.5">
+              <p className="font-semibold">Pilotes virtio-win requis</p>
+              <p className="text-amber-600 mt-0.5">
                 Windows en mode SCSI+virtio-scsi nécessite les pilotes
                 <span className="font-mono"> virtio-win</span> installés dans le guest.
                 Sans ces pilotes, la VM ne détectera pas le disque au boot.
@@ -348,14 +336,11 @@ export default function TaskMonitor({ uploadedFile }) {
 
         {/* Sélecteur de flavor OVHcloud */}
         <div className="space-y-1.5">
-          <label className="text-xs font-medium text-gray-400 uppercase tracking-wider">
-            Flavor OVHcloud cible
-          </label>
+          <label className="field-label">Flavor OVHcloud cible</label>
           <select
             value={selectedFlavor?.id || ''}
             onChange={(e) => handleFlavorSelect(e.target.value)}
-            className="w-full px-3 py-2.5 bg-surface-900/80 border border-white/[0.06]
-            rounded-lg text-sm text-gray-200 hover:border-white/10 focus:border-accent-500/40 transition-all">
+            className="input-field">
             <option value="">Personnalisé (saisie manuelle)</option>
             {flavors.map(f => (
               <option key={f.id} value={f.id}>
@@ -364,53 +349,46 @@ export default function TaskMonitor({ uploadedFile }) {
             ))}
           </select>
           {flavorsLoading && (
-            <p className="text-[11px] text-gray-600 flex items-center gap-1">
+            <p className="text-[11px] text-gray-400 flex items-center gap-1">
               <Loader2 className="w-3 h-3 animate-spin" /> Chargement des flavors...
             </p>
           )}
         </div>
 
         {/* Indicateur du flavor compatible le plus petit */}
-        {!selectedFlavor && minDiskGb > 0 && flavors.length > 0 && (() => {
-          const matching = flavors.filter(f => f.disk_gb >= minDiskGb && f.ram_mb >= minRamMb)
-          const best = matching.length > 0 ? matching[0] : null
-          return best ? (
-            <div className="flex items-center gap-2 px-3 py-2 bg-accent-500/5 border border-accent-500/10
-              rounded-lg text-xs text-accent-400">
+        {!selectedFlavor && minDiskGb > 0 && flavors.length > 0 && (
+          bestFlavor ? (
+            <div className="flex items-center gap-2 px-3.5 py-2.5 bg-accent-50 border border-accent-100
+              rounded-xl text-xs text-accent-600">
               <Monitor className="w-3.5 h-3.5 flex-shrink-0" />
               <span>
                 Flavor compatible le plus petit :
-                <span className="font-mono font-medium ml-1">{best.name}</span>
-                {' '}({best.disk_gb} Go, {best.ram_mb} Mo RAM, {best.vcpus} vCPU)
+                <span className="font-mono font-semibold ml-1">{bestFlavor.name}</span>
+                {' '}({bestFlavor.disk_gb} Go, {bestFlavor.ram_mb} Mo RAM, {bestFlavor.vcpus} vCPU)
               </span>
             </div>
           ) : (
-            <div className="flex items-center gap-2 px-3 py-2 bg-red-400/5 border border-red-400/10
-              rounded-lg text-xs text-red-400">
+            <div className="flex items-center gap-2 px-3.5 py-2.5 bg-red-50 border border-red-100
+              rounded-xl text-xs text-red-500">
               <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
               <span>Aucun flavor OVH ne correspond à {minDiskGb} Go / {minRamMb} Mo</span>
             </div>
           )
-        })()}
+        )}
 
         {/* Disque cible + RAM min */}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3.5">
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-gray-400 uppercase tracking-wider">
-              Disque cible (Go)
-            </label>
-            <input type="number" value={minDiskGb} onChange={(e) => { setMinDiskGb(+e.target.value); setSelectedFlavor(null) }}
-              min={0} placeholder="50"
-              className="w-full px-3 py-2.5 bg-surface-900/80 border border-white/[0.06]
-              rounded-lg text-sm text-gray-200 hover:border-white/10 focus:border-accent-500/40 transition-all" />
+            <label className="field-label">Disque cible (Go)</label>
+            <input type="number" value={minDiskGb}
+              onChange={(e) => { setMinDiskGb(+e.target.value); setSelectedFlavor(null) }}
+              min={0} placeholder="50" className="input-field" />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-gray-400 uppercase tracking-wider">
-              RAM min (Mo)
-            </label>
-            <input type="number" value={minRamMb} onChange={(e) => { setMinRamMb(+e.target.value); setSelectedFlavor(null) }}
-              min={0} className="w-full px-3 py-2.5 bg-surface-900/80 border border-white/[0.06]
-              rounded-lg text-sm text-gray-200 hover:border-white/10 focus:border-accent-500/40 transition-all" />
+            <label className="field-label">RAM min (Mo)</label>
+            <input type="number" value={minRamMb}
+              onChange={(e) => { setMinRamMb(+e.target.value); setSelectedFlavor(null) }}
+              min={0} className="input-field" />
           </div>
         </div>
 
@@ -418,10 +396,10 @@ export default function TaskMonitor({ uploadedFile }) {
         <button
           onClick={handleStartConversion}
           disabled={launching || !selectedKey || !imageName}
-          className="btn-glow w-full py-3 rounded-xl text-sm font-semibold transition-all duration-200
-            bg-gradient-to-r from-ovh to-ovh-light text-white
-            hover:shadow-lg hover:shadow-ovh/20 active:scale-[0.99]
-            disabled:opacity-30 disabled:cursor-not-allowed"
+          className="w-full py-3 rounded-xl text-sm font-semibold transition-all duration-200
+            bg-brand-500 text-white shadow-card
+            hover:bg-brand-600 hover:shadow-card-hover active:scale-[0.99]
+            disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <span className="flex items-center justify-center gap-2">
             {launching ? (
@@ -433,8 +411,8 @@ export default function TaskMonitor({ uploadedFile }) {
         </button>
 
         {/* Info métadonnées OVH */}
-        <div className="space-y-1">
-          <p className="text-[11px] text-gray-600 text-center">
+        <div className="space-y-1 pt-1">
+          <p className="text-[11px] text-gray-400 text-center leading-relaxed">
             Propriétés Glance :
             <span className="font-mono"> hw_disk_bus={diskBus}</span>
             {diskBus === 'scsi' && <> · <span className="font-mono">hw_scsi_model=virtio-scsi</span></>}
@@ -443,7 +421,7 @@ export default function TaskMonitor({ uploadedFile }) {
             {' '}· <span className="font-mono">hw_qemu_guest_agent=yes</span>
             {' '}· <span className="font-mono">disk_format=qcow2</span>
           </p>
-          <p className="text-[11px] text-amber-500/70 text-center">
+          <p className="text-[11px] text-amber-600 text-center">
             "Disque cible" réduit la taille virtuelle au flavor OVH voulu.
             Les données réelles de la VM doivent tenir dans cette taille.
           </p>
@@ -453,7 +431,7 @@ export default function TaskMonitor({ uploadedFile }) {
       {/* ── Liste des tâches ─────────────────── */}
       {tasks.length > 0 && (
         <div className="space-y-3">
-          <h3 className="text-xs font-medium text-gray-500 uppercase tracking-wider px-1">
+          <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-1">
             Tâches de conversion ({tasks.length})
           </h3>
           {tasks.map(task => (

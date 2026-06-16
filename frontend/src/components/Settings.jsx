@@ -1,38 +1,48 @@
 /**
- * Settings — Formulaire de saisie des credentials AWS S3 et OVHcloud.
- * Permet de tester chaque connexion indépendamment.
+ * Settings — Formulaire de saisie des credentials S3 (OVH Object Storage)
+ * et OpenStack (OVHcloud). Permet de tester chaque connexion indépendamment.
  */
 
 import { useState, useEffect } from 'react'
 import {
-  KeyRound, CloudCog, CheckCircle2, XCircle, Loader2,
-  ChevronDown, ChevronRight, ShieldCheck
+  CloudCog, CheckCircle2, XCircle, Loader2,
+  ChevronDown, ShieldCheck
 } from 'lucide-react'
 import {
   saveS3Credentials, saveOVHCredentials,
   testS3Connection, testOVHConnection, getConfigStatus
 } from '../api/client'
 
+// Mapping région → endpoint OVH (constante de module : pas recréée à chaque rendu)
+const OVH_S3_REGIONS = {
+  gra: { label: 'Gravelines (GRA)', endpoint: 'https://s3.gra.io.cloud.ovh.net' },
+  sbg: { label: 'Strasbourg (SBG)', endpoint: 'https://s3.sbg.io.cloud.ovh.net' },
+  rbx: { label: 'Roubaix (RBX)',    endpoint: 'https://s3.rbx.io.cloud.ovh.net' },
+}
+
 // ── Champ de formulaire réutilisable ────────
 function Field({ label, name, value, onChange, type = 'text', placeholder, mono = false }) {
   return (
     <div className="space-y-1.5">
-      <label className="block text-xs font-medium text-gray-400 uppercase tracking-wider">
-        {label}
-      </label>
+      <label className="field-label">{label}</label>
       <input
         type={type}
         name={name}
         value={value}
         onChange={onChange}
         placeholder={placeholder}
-        className={`w-full px-3 py-2.5 bg-surface-900/80 border border-white/[0.06] rounded-lg
-          text-sm text-gray-200 placeholder-gray-600 transition-all duration-200
-          hover:border-white/10 focus:border-accent-500/40
-          ${mono ? 'font-mono text-xs' : ''}`}
+        className={`input-field ${mono ? 'font-mono text-xs' : ''}`}
       />
     </div>
   )
+}
+
+// ── Icône de statut ───────────────────────
+function StatusBadge({ status }) {
+  if (status === 'loading') return <Loader2 className="w-4 h-4 text-brand-500 animate-spin" />
+  if (status === 'ok')      return <CheckCircle2 className="w-4 h-4 text-brand-500" />
+  if (status === 'error')   return <XCircle className="w-4 h-4 text-red-500" />
+  return <div className="w-4 h-4 rounded-full border-2 border-gray-200" />
 }
 
 export default function Settings({ onConfigured }) {
@@ -66,13 +76,6 @@ export default function Settings({ onConfigured }) {
     }).catch(() => { /* Pas de backend, ignorer */ })
   }, [])
 
-  // Mapping région → endpoint OVH
-  const OVH_S3_REGIONS = {
-    gra: { label: 'Gravelines (GRA)', endpoint: 'https://s3.gra.io.cloud.ovh.net' },
-    sbg: { label: 'Strasbourg (SBG)', endpoint: 'https://s3.sbg.io.cloud.ovh.net' },
-    rbx: { label: 'Roubaix (RBX)', endpoint: 'https://s3.rbx.io.cloud.ovh.net' },
-  }
-
   // Synchroniser l'endpoint quand la région change
   const handleS3RegionChange = (e) => {
     const region = e.target.value
@@ -91,7 +94,6 @@ export default function Settings({ onConfigured }) {
       await saveS3Credentials(s3)
       await testS3Connection()
       setS3Status('ok')
-      // Vérifier si tout est configuré
       if (ovhStatus === 'ok') onConfigured?.(true)
     } catch (err) {
       setS3Status('error')
@@ -113,56 +115,43 @@ export default function Settings({ onConfigured }) {
     }
   }
 
-  // ── Icône de statut ───────────────────────
-  const StatusBadge = ({ status }) => {
-    if (status === 'loading') return <Loader2 className="w-4 h-4 text-accent-400 animate-spin" />
-    if (status === 'ok') return <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-    if (status === 'error') return <XCircle className="w-4 h-4 text-red-400" />
-    return <div className="w-4 h-4 rounded-full border border-white/10" />
-  }
-
   return (
-    <div className="space-y-4 animate-slide-up">
+    <div className="space-y-5 animate-slide-up">
       {/* ── Section Object Storage ────────────── */}
-      <div className="bg-surface-900/40 border border-white/[0.04] rounded-xl overflow-hidden">
+      <section className="card overflow-hidden">
         <button
           onClick={() => setS3Open(!s3Open)}
-          className="w-full flex items-center justify-between px-5 py-4 hover:bg-white/[0.02] transition-colors"
+          className="w-full flex items-center justify-between px-5 py-4 hover:bg-gray-50/60 transition-colors"
         >
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-sky-500/10 flex items-center justify-center">
-              <CloudCog className="w-4.5 h-4.5 text-sky-400" />
+          <div className="flex items-center gap-3.5">
+            <div className="icon-badge w-10 h-10 bg-accent-50 border border-accent-100">
+              <CloudCog className="w-5 h-5 text-accent-500" />
             </div>
             <div className="text-left">
-              <h3 className="text-sm font-semibold text-gray-200">OVH Object Storage</h3>
-              <p className="text-xs text-gray-500">Stockage S3-compatible (SBG / RBX / GRA)</p>
+              <h3 className="text-sm font-bold text-gray-900">OVH Object Storage</h3>
+              <p className="text-xs text-gray-400">Stockage S3-compatible — SBG / RBX / GRA</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <StatusBadge status={s3Status} />
-            {s3Open ? <ChevronDown className="w-4 h-4 text-gray-500" />
-                     : <ChevronRight className="w-4 h-4 text-gray-500" />}
+            <ChevronDown className={`w-4 h-4 text-gray-300 transition-transform ${s3Open ? '' : '-rotate-90'}`} />
           </div>
         </button>
 
         {s3Open && (
-          <div className="px-5 pb-5 space-y-3 border-t border-white/[0.03]">
-            <div className="pt-4 grid grid-cols-2 gap-3">
+          <div className="px-5 pb-5 space-y-3.5 border-t border-gray-100">
+            <div className="pt-4 grid grid-cols-2 gap-3.5">
               <Field label="Access Key" name="access_key" value={s3.access_key}
                      onChange={handleS3Change} placeholder="0a1b2c3d4e5f…" mono />
               <Field label="Secret Key" name="secret_key" value={s3.secret_key}
                      onChange={handleS3Change} type="password" placeholder="••••••••" mono />
               <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-gray-400 uppercase tracking-wider">
-                  Région
-                </label>
+                <label className="field-label">Région</label>
                 <select
                   name="region"
                   value={s3.region}
                   onChange={handleS3RegionChange}
-                  className="w-full px-3 py-2.5 bg-surface-900/80 border border-white/[0.06] rounded-lg
-                    text-sm text-gray-200 transition-all duration-200
-                    hover:border-white/10 focus:border-accent-500/40"
+                  className="input-field"
                 >
                   {Object.entries(OVH_S3_REGIONS).map(([key, { label }]) => (
                     <option key={key} value={key}>{label}</option>
@@ -178,46 +167,45 @@ export default function Settings({ onConfigured }) {
             </div>
 
             {s3Error && (
-              <p className="text-xs text-red-400 bg-red-400/5 px-3 py-2 rounded-lg">{s3Error}</p>
+              <p className="text-xs text-red-500 bg-red-50 border border-red-100 px-3 py-2 rounded-lg">{s3Error}</p>
             )}
 
             <button
               onClick={handleSaveS3}
               disabled={s3Status === 'loading' || !s3.access_key || !s3.secret_key || !s3.bucket_name}
-              className="w-full py-2.5 rounded-lg text-sm font-medium transition-all duration-200
-                bg-sky-500/10 text-sky-400 hover:bg-sky-500/20 disabled:opacity-30 disabled:cursor-not-allowed"
+              className="w-full py-2.5 rounded-xl text-sm font-semibold transition-all duration-200
+                bg-accent-50 text-accent-600 hover:bg-accent-100 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {s3Status === 'loading' ? 'Connexion en cours…' : 'Sauvegarder & Tester'}
             </button>
           </div>
         )}
-      </div>
+      </section>
 
-      {/* ── Section OVH ──────────────────────── */}
-      <div className="bg-surface-900/40 border border-white/[0.04] rounded-xl overflow-hidden">
+      {/* ── Section OVH OpenStack ─────────────── */}
+      <section className="card overflow-hidden">
         <button
           onClick={() => setOvhOpen(!ovhOpen)}
-          className="w-full flex items-center justify-between px-5 py-4 hover:bg-white/[0.02] transition-colors"
+          className="w-full flex items-center justify-between px-5 py-4 hover:bg-gray-50/60 transition-colors"
         >
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-ovh/10 flex items-center justify-center">
-              <ShieldCheck className="w-4.5 h-4.5 text-ovh-light" />
+          <div className="flex items-center gap-3.5">
+            <div className="icon-badge w-10 h-10 bg-ovh-50 border border-indigo-100">
+              <ShieldCheck className="w-5 h-5 text-ovh-light" />
             </div>
             <div className="text-left">
-              <h3 className="text-sm font-semibold text-gray-200">OVHcloud</h3>
-              <p className="text-xs text-gray-500">OpenStack Glance — Catalogue d'images</p>
+              <h3 className="text-sm font-bold text-gray-900">OVHcloud OpenStack</h3>
+              <p className="text-xs text-gray-400">Glance — catalogue d'images</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <StatusBadge status={ovhStatus} />
-            {ovhOpen ? <ChevronDown className="w-4 h-4 text-gray-500" />
-                      : <ChevronRight className="w-4 h-4 text-gray-500" />}
+            <ChevronDown className={`w-4 h-4 text-gray-300 transition-transform ${ovhOpen ? '' : '-rotate-90'}`} />
           </div>
         </button>
 
         {ovhOpen && (
-          <div className="px-5 pb-5 space-y-3 border-t border-white/[0.03]">
-            <div className="pt-4 grid grid-cols-2 gap-3">
+          <div className="px-5 pb-5 space-y-3.5 border-t border-gray-100">
+            <div className="pt-4 grid grid-cols-2 gap-3.5">
               <div className="col-span-2">
                 <Field label="URL d'authentification" name="auth_url" value={ovh.auth_url}
                        onChange={handleOvhChange} mono />
@@ -233,20 +221,20 @@ export default function Settings({ onConfigured }) {
             </div>
 
             {ovhError && (
-              <p className="text-xs text-red-400 bg-red-400/5 px-3 py-2 rounded-lg">{ovhError}</p>
+              <p className="text-xs text-red-500 bg-red-50 border border-red-100 px-3 py-2 rounded-lg">{ovhError}</p>
             )}
 
             <button
               onClick={handleSaveOvh}
               disabled={ovhStatus === 'loading' || !ovh.project_id || !ovh.username || !ovh.password}
-              className="w-full py-2.5 rounded-lg text-sm font-medium transition-all duration-200
-                bg-ovh/10 text-ovh-light hover:bg-ovh/20 disabled:opacity-30 disabled:cursor-not-allowed"
+              className="w-full py-2.5 rounded-xl text-sm font-semibold transition-all duration-200
+                bg-ovh-50 text-ovh-light hover:bg-indigo-100 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {ovhStatus === 'loading' ? 'Connexion en cours…' : 'Sauvegarder & Tester'}
             </button>
           </div>
         )}
-      </div>
+      </section>
     </div>
   )
 }
