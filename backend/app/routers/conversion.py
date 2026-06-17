@@ -7,6 +7,7 @@ sans bloquer l'API (pas de timeout HTTP).
 import asyncio
 import logging
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 
 from app.config import config_store
 from app.models.schemas import ConversionRequest, TaskInfo, FlavorInfo
@@ -85,6 +86,30 @@ async def get_task_status(task_id: str):
             detail=f"Tâche '{task_id}' introuvable."
         )
     return task
+
+
+@router.get(
+    "/tasks/{task_id}/events",
+    summary="Flux temps réel de l'état d'une tâche (Server-Sent Events)",
+)
+async def task_events(task_id: str):
+    """
+    Flux SSE poussant l'avancement d'une tâche au frontend, sans polling.
+    Le client se connecte via `EventSource` et reçoit un événement à chaque
+    changement d'état, jusqu'à la fin (completed/failed).
+    """
+    if conversion_service.get_task(task_id) is None:
+        raise HTTPException(status_code=404, detail=f"Tâche '{task_id}' introuvable.")
+
+    return StreamingResponse(
+        conversion_service.task_event_stream(task_id),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",  # désactive le buffering nginx
+        },
+    )
 
 
 @router.get(

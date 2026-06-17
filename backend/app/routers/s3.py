@@ -16,7 +16,7 @@ Endpoints OVHcloud S3-compatible :
 import logging
 from fastapi import APIRouter, HTTPException
 
-from app.config import config_store, MULTIPART_CHUNK_SIZE
+from app.config import config_store, settings, MULTIPART_CHUNK_SIZE
 from app.models.schemas import (
     PresignedURLRequest,
     PresignedURLResponse,
@@ -30,6 +30,21 @@ router = APIRouter(prefix="/api/s3", tags=["S3 Upload"])
 
 # Seuil pour basculer en multipart (5 Go)
 MULTIPART_THRESHOLD = 5 * 1024 * 1024 * 1024
+
+# Taille maximale acceptée (validation serveur), dérivée de la config.
+MAX_UPLOAD_SIZE = settings.max_upload_size_gb * 1024 * 1024 * 1024
+
+
+def _validate_upload_size(file_size: int | None):
+    """Rejette les uploads dépassant la taille maximale configurée."""
+    if file_size is not None and file_size > MAX_UPLOAD_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail=(
+                f"Fichier trop volumineux : {file_size // (1024**3)} Go > "
+                f"limite de {settings.max_upload_size_gb} Go."
+            ),
+        )
 
 
 @router.post(
@@ -55,6 +70,8 @@ async def get_presigned_url(request: PresignedURLRequest):
             status_code=400,
             detail="Seuls les fichiers .vmdk sont acceptés."
         )
+
+    _validate_upload_size(request.file_size)
 
     try:
         result = s3_service.generate_presigned_put_url(
@@ -95,6 +112,8 @@ async def init_multipart_upload(request: PresignedURLRequest):
             status_code=400,
             detail="La taille du fichier (file_size) est requise pour le multipart."
         )
+
+    _validate_upload_size(request.file_size)
 
     try:
         result = s3_service.initiate_multipart_upload(
@@ -143,6 +162,22 @@ async def abort_multipart(s3_key: str, upload_id: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/multipart/cleanup", summary="Nettoyer les uploads multipart orphelins")
+async def cleanup_multipart(older_than_hours: int = 24):
+    """
+    Annule les uploads multipart inachevés plus anciens que `older_than_hours`
+    (parties facturées laissées par des uploads abandonnés).
+    """
+    if config_store.s3 is None:
+        raise HTTPException(status_code=400, detail="Credentials Object Storage non configurées.")
+
+    try:
+        result = s3_service.cleanup_orphan_multipart_uploads(older_than_hours)
+        return {"message": "Nettoyage effectué", **result}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.get("/objects", summary="Lister les fichiers VMDK dans S3")
 async def list_objects():
     """Liste tous les fichiers .vmdk présents dans le bucket S3."""
@@ -165,6 +200,6 @@ async def get_upload_config():
     return {
         "multipart_threshold": MULTIPART_THRESHOLD,
         "chunk_size": MULTIPART_CHUNK_SIZE,
-        "max_file_size": 500 * 1024 * 1024 * 1024,  # 500 Go
+        "max_file_size": MAX_UPLOAD_SIZE,
         "allowed_extensions": [".vmdk"],
     }

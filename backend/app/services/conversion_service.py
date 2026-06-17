@@ -74,6 +74,40 @@ def get_all_tasks() -> list[TaskInfo]:
     return sorted(_tasks.values(), key=lambda t: t.created_at, reverse=True)
 
 
+async def task_event_stream(task_id: str):
+    """
+    Générateur Server-Sent Events (SSE) pour pousser l'état d'une tâche.
+
+    Émet un événement `data: <TaskInfo JSON>` à chaque changement (statut,
+    progression ou message), puis se termine lorsque la tâche atteint un état
+    terminal. Évite le polling HTTP côté frontend.
+    """
+    last_signature = None
+    # Garde-fou : ne pas streamer indéfiniment si la tâche disparaît.
+    missing_ticks = 0
+
+    while True:
+        task = _tasks.get(task_id)
+        if task is None:
+            missing_ticks += 1
+            if missing_ticks > 5:
+                yield 'event: error\ndata: {"error": "task not found"}\n\n'
+                return
+            await asyncio.sleep(1)
+            continue
+
+        missing_ticks = 0
+        signature = (task.status, task.progress, task.message)
+        if signature != last_signature:
+            last_signature = signature
+            yield f"data: {task.model_dump_json()}\n\n"
+
+        if task.status in _TERMINAL_STATUSES:
+            return
+
+        await asyncio.sleep(1)
+
+
 def _update_task(task_id: str, **kwargs):
     """Met à jour les champs d'une tâche existante.
 

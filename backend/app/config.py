@@ -43,6 +43,16 @@ class Settings(BaseSettings):
     # Durée de rétention des tâches terminées (succès/échec) avant éviction, en s
     task_retention_seconds: int = 24 * 3600
 
+    # Jeton d'API : si défini (non vide), toutes les routes /api/* exigent
+    # un en-tête `X-API-Token` (ou `?token=`). Vide = authentification désactivée.
+    api_token: str = ""
+
+    # Taille maximale acceptée pour un upload VMDK (Go) — validation serveur.
+    max_upload_size_gb: int = 500
+
+    # Exposition des métriques Prometheus sur /metrics.
+    enable_metrics: bool = True
+
     # ── Paramètres qemu-img (conversion VMDK → QCOW2) ──
     # Compression zlib : réduit la taille transférée au prix de CPU.
     qemu_compress: bool = True

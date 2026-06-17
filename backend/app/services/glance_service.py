@@ -15,11 +15,30 @@ import logging
 import requests
 import openstack
 from openstack.exceptions import SDKException
+from tenacity import (
+    retry, stop_after_attempt, wait_exponential, retry_if_exception_type,
+    before_sleep_log,
+)
 
 from app.config import config_store
 from app.models.schemas import OVHCredentials
 
 logger = logging.getLogger(__name__)
+
+# Erreurs réseau transitoires sur lesquelles re-tenter (backoff exponentiel).
+_TRANSIENT_ERRORS = (
+    requests.exceptions.ConnectionError,
+    requests.exceptions.Timeout,
+)
+
+# Décorateur de retry réutilisable pour les appels en lecture (idempotents).
+transient_retry = retry(
+    reraise=True,
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=1, min=1, max=4),
+    retry=retry_if_exception_type(_TRANSIENT_ERRORS),
+    before_sleep=before_sleep_log(logger, logging.WARNING),
+)
 
 
 # Cache de la connexion OpenStack : éviter de ré-authentifier (Keystone) à
@@ -190,7 +209,7 @@ def upload_to_glance(
 
         return image_id
 
-    except (SDKException, RuntimeError, Exception) as e:
+    except Exception as e:
         logger.error(f"Erreur upload Glance : {e}")
         # Tenter de supprimer l'image partielle en cas d'échec
         try:
@@ -216,6 +235,7 @@ def test_ovh_connection() -> bool:
         return False
 
 
+@transient_retry
 def list_glance_images() -> list[dict]:
     """Liste les images disponibles dans Glance pour ce projet."""
     conn = _get_openstack_connection()
@@ -237,6 +257,7 @@ def list_glance_images() -> list[dict]:
         raise
 
 
+@transient_retry
 def list_flavors() -> list[dict]:
     """
     Liste les flavors disponibles dans la région OVH configurée.

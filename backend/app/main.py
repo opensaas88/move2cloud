@@ -9,7 +9,8 @@ Lancement :
 import shutil
 import logging
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings as app_settings
@@ -66,6 +67,38 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["ETag"],  # Nécessaire pour le multipart upload
 )
+
+# ──────────────────────────────────────────────
+#  Authentification optionnelle par jeton d'API
+# ──────────────────────────────────────────────
+# Si API_TOKEN est défini, toute requête /api/* doit fournir le jeton via
+# l'en-tête `X-API-Token` ou le paramètre `?token=` (pour les EventSource SSE,
+# qui ne peuvent pas envoyer d'en-tête personnalisé). Vide = désactivé (dev).
+@app.middleware("http")
+async def api_token_guard(request: Request, call_next):
+    token = app_settings.api_token
+    if token and request.url.path.startswith("/api/"):
+        provided = request.headers.get("X-API-Token") or request.query_params.get("token")
+        if provided != token:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Jeton d'API manquant ou invalide."},
+            )
+    return await call_next(request)
+
+
+# ──────────────────────────────────────────────
+#  Métriques Prometheus (/metrics)
+# ──────────────────────────────────────────────
+if app_settings.enable_metrics:
+    try:
+        from prometheus_fastapi_instrumentator import Instrumentator
+
+        Instrumentator().instrument(app).expose(app, include_in_schema=False)
+        logger.info("Métriques Prometheus exposées sur /metrics")
+    except ImportError:
+        logger.warning("prometheus-fastapi-instrumentator absent : /metrics désactivé")
+
 
 # ──────────────────────────────────────────────
 #  Montage des routers

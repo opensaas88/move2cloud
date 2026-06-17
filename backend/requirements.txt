@@ -21,3 +21,9 @@ openstacksdk==4.2.0
 python-multipart==0.0.19
 httpx==0.28.1
 requests>=2.31.0
+
+# Robustesse : retries avec backoff exponentiel
+tenacity==9.0.0
+
+# Observabilité : métriques Prometheus
+prometheus-fastapi-instrumentator==7.0.0

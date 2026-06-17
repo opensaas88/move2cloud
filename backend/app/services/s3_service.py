@@ -15,12 +15,28 @@ import math
 import logging
 import boto3
 from botocore.config import Config as BotoConfig
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, EndpointConnectionError, ConnectionClosedError
+from tenacity import (
+    retry, stop_after_attempt, wait_exponential, retry_if_exception_type,
+    before_sleep_log,
+)
 
 from app.config import config_store, settings, PRESIGNED_URL_EXPIRY, MULTIPART_CHUNK_SIZE
 from app.models.schemas import S3Credentials
 
 logger = logging.getLogger(__name__)
+
+# Erreurs réseau transitoires sur lesquelles re-tenter (backoff exponentiel).
+_TRANSIENT_S3_ERRORS = (EndpointConnectionError, ConnectionClosedError, ConnectionError)
+
+# Décorateur de retry réutilisable : 3 tentatives, backoff 1s→4s.
+transient_retry = retry(
+    reraise=True,
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=1, min=1, max=4),
+    retry=retry_if_exception_type(_TRANSIENT_S3_ERRORS),
+    before_sleep=before_sleep_log(logger, logging.WARNING),
+)
 
 
 class S3ObjectNotFoundError(Exception):
@@ -227,9 +243,11 @@ def abort_multipart_upload(s3_key: str, upload_id: str):
         logger.warning(f"Erreur lors de l'annulation multipart : {e}")
 
 
+@transient_retry
 def check_object_exists(s3_key: str) -> dict:
     """
     Vérifie qu'un objet existe dans S3 et retourne ses métadonnées.
+    Re-tenté automatiquement en cas d'erreur réseau transitoire.
 
     Returns:
         dict avec ContentLength, ContentType, etc. (réponse head_object)
@@ -295,6 +313,7 @@ def download_from_s3(s3_key: str, local_path: str, progress_callback=None):
         raise
 
 
+@transient_retry
 def list_vmdk_objects() -> list[dict]:
     """Liste les fichiers VMDK présents dans le bucket S3."""
     client = _get_s3_client()
@@ -328,6 +347,51 @@ def delete_s3_object(s3_key: str):
         logger.info(f"Objet S3 supprimé : {s3_key}")
     except ClientError as e:
         logger.warning(f"Erreur suppression S3 : {e}")
+
+
+def cleanup_orphan_multipart_uploads(older_than_hours: int = 24) -> dict:
+    """
+    Annule les uploads multipart inachevés plus anciens que `older_than_hours`.
+    Un upload multipart abandonné laisse des parties **facturées** dans le bucket ;
+    ce nettoyage libère l'espace et réduit les coûts.
+
+    Returns:
+        dict avec le nombre d'uploads inspectés et annulés.
+    """
+    from datetime import datetime, timezone, timedelta
+
+    client = _get_s3_client()
+    bucket = config_store.s3.bucket_name
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=older_than_hours)
+
+    inspected, aborted = 0, 0
+    try:
+        response = client.list_multipart_uploads(Bucket=bucket)
+        for upload in response.get("Uploads", []):
+            inspected += 1
+            initiated = upload.get("Initiated")
+            # Normaliser en aware-datetime pour la comparaison
+            if initiated is not None and initiated.tzinfo is None:
+                initiated = initiated.replace(tzinfo=timezone.utc)
+            if initiated is not None and initiated > cutoff:
+                continue  # Trop récent, possiblement encore en cours
+            try:
+                client.abort_multipart_upload(
+                    Bucket=bucket, Key=upload["Key"], UploadId=upload["UploadId"]
+                )
+                aborted += 1
+                logger.info(
+                    f"Upload multipart orphelin annulé : {upload['Key']} "
+                    f"({upload['UploadId']})"
+                )
+            except ClientError as e:
+                logger.warning(f"Échec annulation upload orphelin : {e}")
+
+        return {"inspected": inspected, "aborted": aborted}
+
+    except ClientError as e:
+        logger.error(f"Erreur listage des uploads multipart : {e}")
+        raise
 
 
 def configure_bucket_cors():

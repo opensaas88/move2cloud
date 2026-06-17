@@ -38,8 +38,13 @@ RUN pip install --no-cache-dir --upgrade pip && \
 # ── Copie du code source ────────────────────
 COPY . .
 
-# ── Création du répertoire temporaire ────────
-RUN mkdir -p ${TEMP_DIR}
+# ── Utilisateur non-root + répertoire temporaire ────
+# Exécuter le backend en utilisateur non privilégié réduit la surface
+# d'attaque en cas de compromission du conteneur.
+RUN useradd --create-home --uid 10001 appuser && \
+    mkdir -p ${TEMP_DIR} && \
+    chown -R appuser:appuser ${TEMP_DIR} /app
+USER appuser
 
 # ── Exposition du port ───────────────────────
 EXPOSE 8000
