@@ -4,11 +4,12 @@ Permet de sauvegarder et tester les connexions S3 et OVH.
 """
 
 import logging
+
 from fastapi import APIRouter, HTTPException
 
 from app.config import config_store
-from app.models.schemas import S3Credentials, OVHCredentials, AppConfig
-from app.services import s3_service, glance_service
+from app.models.schemas import AppConfig, OVHCredentials, S3Credentials
+from app.services import glance_service, s3_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/settings", tags=["Configuration"])

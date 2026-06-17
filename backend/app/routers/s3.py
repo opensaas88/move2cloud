@@ -14,14 +14,16 @@ Endpoints OVHcloud S3-compatible :
 """
 
 import logging
+
 from fastapi import APIRouter, HTTPException
 
-from app.config import config_store, MULTIPART_CHUNK_SIZE
+from app.config import MULTIPART_CHUNK_SIZE, config_store, settings
 from app.models.schemas import (
+    MultipartCompleteRequest,
+    MultipartInitResponse,
+    MultipartRefreshRequest,
     PresignedURLRequest,
     PresignedURLResponse,
-    MultipartInitResponse,
-    MultipartCompleteRequest,
 )
 from app.services import s3_service
 
@@ -30,6 +32,21 @@ router = APIRouter(prefix="/api/s3", tags=["S3 Upload"])
 
 # Seuil pour basculer en multipart (5 Go)
 MULTIPART_THRESHOLD = 5 * 1024 * 1024 * 1024
+
+# Taille maximale acceptée (validation serveur), dérivée de la config.
+MAX_UPLOAD_SIZE = settings.max_upload_size_gb * 1024 * 1024 * 1024
+
+
+def _validate_upload_size(file_size: int | None):
+    """Rejette les uploads dépassant la taille maximale configurée."""
+    if file_size is not None and file_size > MAX_UPLOAD_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail=(
+                f"Fichier trop volumineux : {file_size // (1024**3)} Go > "
+                f"limite de {settings.max_upload_size_gb} Go."
+            ),
+        )
 
 
 @router.post(
@@ -55,6 +72,8 @@ async def get_presigned_url(request: PresignedURLRequest):
             status_code=400,
             detail="Seuls les fichiers .vmdk sont acceptés."
         )
+
+    _validate_upload_size(request.file_size)
 
     try:
         result = s3_service.generate_presigned_put_url(
@@ -96,6 +115,8 @@ async def init_multipart_upload(request: PresignedURLRequest):
             detail="La taille du fichier (file_size) est requise pour le multipart."
         )
 
+    _validate_upload_size(request.file_size)
+
     try:
         result = s3_service.initiate_multipart_upload(
             filename=request.filename,
@@ -130,6 +151,26 @@ async def complete_multipart(request: MultipartCompleteRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/multipart/refresh-urls", summary="Régénérer les URLs de parties expirées")
+async def refresh_multipart_urls(request: MultipartRefreshRequest):
+    """
+    Régénère les URLs pré-signées des parties d'un upload multipart en cours.
+    Permet de poursuivre un très gros transfert dont les URLs initiales ont
+    expiré, sans réinitialiser l'upload.
+    """
+    if config_store.s3 is None:
+        raise HTTPException(status_code=400, detail="Credentials Object Storage non configurées.")
+
+    try:
+        part_urls = s3_service.generate_part_urls(
+            request.s3_key, request.upload_id, request.num_parts
+        )
+        return {"s3_key": request.s3_key, "upload_id": request.upload_id, "part_urls": part_urls}
+    except Exception as e:
+        logger.error(f"Erreur régénération URLs multipart : {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.post("/multipart/abort", summary="Annuler un upload multipart")
 async def abort_multipart(s3_key: str, upload_id: str):
     """Annule un upload multipart en cours (nettoyage côté S3)."""
@@ -139,6 +180,22 @@ async def abort_multipart(s3_key: str, upload_id: str):
     try:
         s3_service.abort_multipart_upload(s3_key, upload_id)
         return {"message": "Upload multipart annulé"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/multipart/cleanup", summary="Nettoyer les uploads multipart orphelins")
+async def cleanup_multipart(older_than_hours: int = 24):
+    """
+    Annule les uploads multipart inachevés plus anciens que `older_than_hours`
+    (parties facturées laissées par des uploads abandonnés).
+    """
+    if config_store.s3 is None:
+        raise HTTPException(status_code=400, detail="Credentials Object Storage non configurées.")
+
+    try:
+        result = s3_service.cleanup_orphan_multipart_uploads(older_than_hours)
+        return {"message": "Nettoyage effectué", **result}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -165,6 +222,6 @@ async def get_upload_config():
     return {
         "multipart_threshold": MULTIPART_THRESHOLD,
         "chunk_size": MULTIPART_CHUNK_SIZE,
-        "max_file_size": 500 * 1024 * 1024 * 1024,  # 500 Go
+        "max_file_size": MAX_UPLOAD_SIZE,
         "allowed_extensions": [".vmdk"],
     }

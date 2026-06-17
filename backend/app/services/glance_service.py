@@ -10,25 +10,67 @@ Propriétés critiques pour OVH :
   - container_format: bare   → Pas de conteneur supplémentaire
 """
 
-import os
 import logging
-import requests
+import os
+
 import openstack
+import requests
 from openstack.exceptions import SDKException
+from tenacity import (
+    before_sleep_log,
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+)
 
 from app.config import config_store
 from app.models.schemas import OVHCredentials
 
 logger = logging.getLogger(__name__)
 
+# Erreurs réseau transitoires sur lesquelles re-tenter (backoff exponentiel).
+_TRANSIENT_ERRORS = (
+    requests.exceptions.ConnectionError,
+    requests.exceptions.Timeout,
+)
+
+# Décorateur de retry réutilisable pour les appels en lecture (idempotents).
+transient_retry = retry(
+    reraise=True,
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=1, min=1, max=4),
+    retry=retry_if_exception_type(_TRANSIENT_ERRORS),
+    before_sleep=before_sleep_log(logger, logging.WARNING),
+)
+
+
+# Cache de la connexion OpenStack : éviter de ré-authentifier (Keystone) à
+# chaque appel. La connexion gère elle-même le rafraîchissement du token expiré.
+_openstack_conn_cache: dict = {"signature": None, "conn": None}
+
+
+def _ovh_signature(creds: OVHCredentials) -> tuple:
+    """Signature des credentials déterminant la validité de la connexion en cache."""
+    return (
+        creds.auth_url, creds.project_id, creds.username,
+        creds.password, creds.user_domain_name, creds.region,
+    )
+
 
 def _get_openstack_connection():
     """
-    Crée une connexion OpenStack à partir des credentials OVH stockées.
+    Retourne une connexion OpenStack à partir des credentials OVH stockées.
+    La connexion est mise en cache et réutilisée tant que les credentials sont
+    identiques (le token Keystone est rafraîchi automatiquement par le SDK).
     """
     creds: OVHCredentials = config_store.ovh
     if creds is None:
         raise ValueError("Les credentials OVH ne sont pas configurées.")
+
+    signature = _ovh_signature(creds)
+    if _openstack_conn_cache["conn"] is not None and _openstack_conn_cache["signature"] == signature:
+        return _openstack_conn_cache["conn"]
 
     try:
         conn = openstack.connect(
@@ -43,6 +85,8 @@ def _get_openstack_connection():
             identity_api_version="3",
         )
         logger.info(f"Connexion OpenStack établie (région: {creds.region})")
+        _openstack_conn_cache["signature"] = signature
+        _openstack_conn_cache["conn"] = conn
         return conn
 
     except SDKException as e:
@@ -169,7 +213,7 @@ def upload_to_glance(
 
         return image_id
 
-    except (SDKException, RuntimeError, Exception) as e:
+    except Exception as e:
         logger.error(f"Erreur upload Glance : {e}")
         # Tenter de supprimer l'image partielle en cas d'échec
         try:
@@ -195,6 +239,7 @@ def test_ovh_connection() -> bool:
         return False
 
 
+@transient_retry
 def list_glance_images() -> list[dict]:
     """Liste les images disponibles dans Glance pour ce projet."""
     conn = _get_openstack_connection()
@@ -216,6 +261,7 @@ def list_glance_images() -> list[dict]:
         raise
 
 
+@transient_retry
 def list_flavors() -> list[dict]:
     """
     Liste les flavors disponibles dans la région OVH configurée.

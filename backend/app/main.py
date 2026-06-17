@@ -7,21 +7,22 @@ Lancement :
 """
 
 import logging
+import shutil
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from app.routers import settings, s3, conversion
+from app.config import settings as app_settings
+from app.logging_config import setup_logging
 from app.models.schemas import HealthResponse
+from app.routers import conversion, s3, settings
 
 # ──────────────────────────────────────────────
-#  Configuration du logging
+#  Configuration du logging (texte ou JSON structuré)
 # ──────────────────────────────────────────────
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s │ %(levelname)-8s │ %(name)s │ %(message)s",
-    datefmt="%H:%M:%S",
-)
+setup_logging(app_settings.log_level, app_settings.log_format)
 logger = logging.getLogger(__name__)
 
 
@@ -57,19 +58,45 @@ app = FastAPI(
 # ──────────────────────────────────────────────
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",    # Dev React
-        "http://localhost:5173",    # Dev Vite
-        "http://127.0.0.1:3000",
-        "http://127.0.0.1:5173",
-        "http://frontend:5173",     # Docker Compose
-        "http://frontend:3000",     # Docker Compose
-    ],
+    # Origines configurables via la variable d'environnement CORS_ORIGINS
+    allow_origins=app_settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
     expose_headers=["ETag"],  # Nécessaire pour le multipart upload
 )
+
+# ──────────────────────────────────────────────
+#  Authentification optionnelle par jeton d'API
+# ──────────────────────────────────────────────
+# Si API_TOKEN est défini, toute requête /api/* doit fournir le jeton via
+# l'en-tête `X-API-Token` ou le paramètre `?token=` (pour les EventSource SSE,
+# qui ne peuvent pas envoyer d'en-tête personnalisé). Vide = désactivé (dev).
+@app.middleware("http")
+async def api_token_guard(request: Request, call_next):
+    token = app_settings.api_token
+    if token and request.url.path.startswith("/api/"):
+        provided = request.headers.get("X-API-Token") or request.query_params.get("token")
+        if provided != token:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Jeton d'API manquant ou invalide."},
+            )
+    return await call_next(request)
+
+
+# ──────────────────────────────────────────────
+#  Métriques Prometheus (/metrics)
+# ──────────────────────────────────────────────
+if app_settings.enable_metrics:
+    try:
+        from prometheus_fastapi_instrumentator import Instrumentator
+
+        Instrumentator().instrument(app).expose(app, include_in_schema=False)
+        logger.info("Métriques Prometheus exposées sur /metrics")
+    except ImportError:
+        logger.warning("prometheus-fastapi-instrumentator absent : /metrics désactivé")
+
 
 # ──────────────────────────────────────────────
 #  Montage des routers
@@ -95,5 +122,28 @@ async def root():
 
 @app.get("/health", response_model=HealthResponse, summary="Healthcheck")
 async def health():
-    """Vérification de l'état de santé de l'API."""
-    return HealthResponse(status="ok", version="1.0.0")
+    """
+    Vérification de l'état de santé de l'API (readiness probe) :
+    présence de `qemu-img` et espace disque disponible dans TEMP_DIR.
+    """
+    qemu_ok = shutil.which("qemu-img") is not None
+
+    try:
+        usage = shutil.disk_usage(app_settings.temp_dir)
+        free_gb = usage.free // (1024 ** 3)
+        disk_ok = usage.free > (1024 ** 3)  # au moins 1 Go libre
+    except OSError:
+        free_gb = 0
+        disk_ok = False
+
+    status = "ok" if (qemu_ok and disk_ok) else "degraded"
+    return HealthResponse(
+        status=status,
+        version="1.0.0",
+        checks={
+            "qemu_img": "ok" if qemu_ok else "missing",
+            "temp_dir": app_settings.temp_dir,
+            "temp_dir_free_gb": free_gb,
+            "disk_space": "ok" if disk_ok else "low",
+        },
+    )

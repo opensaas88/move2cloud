@@ -66,6 +66,14 @@ export const completeMultipartUpload = (s3Key, uploadId, parts) =>
 export const abortMultipartUpload = (s3Key, uploadId) =>
   api.post(`/s3/multipart/abort?s3_key=${s3Key}&upload_id=${uploadId}`)
 
+/** Régénérer les URLs pré-signées des parties (URLs expirées) */
+export const refreshMultipartUrls = (s3Key, uploadId, numParts) =>
+  api.post('/s3/multipart/refresh-urls', {
+    s3_key: s3Key,
+    upload_id: uploadId,
+    num_parts: numParts,
+  })
+
 /** Lister les fichiers VMDK dans S3 */
 export const listS3Objects = () =>
   api.get('/s3/objects')
@@ -89,9 +97,13 @@ export const startConversion = (s3Key, imageName, minDiskGb = 0, minRamMb = 0, d
     os_type: osType,
   })
 
-/** Récupérer le statut d'une tâche */
+/** Récupérer le statut d'une tâche (polling de secours) */
 export const getTaskStatus = (taskId) =>
   api.get(`/conversion/tasks/${taskId}`)
+
+/** URL du flux SSE d'avancement d'une tâche (pour EventSource) */
+export const taskEventsUrl = (taskId) =>
+  `${API_BASE}/conversion/tasks/${taskId}/events`
 
 /** Lister toutes les tâches */
 export const listTasks = () =>
@@ -127,44 +139,93 @@ export const uploadToS3Direct = (presignedUrl, file, onProgress, abortController
   })
 
 /**
- * Upload multipart : envoie chaque partie vers S3 séquentiellement.
- * Retourne la liste des { PartNumber, ETag } pour la finalisation.
+ * Upload multipart : envoie les parties vers S3 EN PARALLÈLE (pool de workers).
+ * Retourne la liste des { PartNumber, ETag } ordonnée pour la finalisation.
+ *
+ * La progression agrège les octets envoyés de toutes les parties en cours,
+ * ce qui donne un pourcentage global fluide et précis.
  *
  * @param {File} file - Fichier à uploader
  * @param {string[]} partUrls - URLs pré-signées pour chaque partie
  * @param {number} chunkSize - Taille de chaque partie en octets
  * @param {Function} onProgress - Callback (pourcentage global 0-100)
  * @param {AbortController} abortController - Pour annuler
+ * @param {number} concurrency - Nombre de parties envoyées simultanément
+ * @param {Function} [onUrlsExpired] - Optionnel : async () => string[] renvoyant
+ *        des URLs fraîches, appelé si une partie renvoie 403 (URL expirée).
  */
-export const uploadMultipart = async (file, partUrls, chunkSize, onProgress, abortController) => {
-  const parts = []
+export const uploadMultipart = async (
+  file, partUrls, chunkSize, onProgress, abortController, concurrency = 4, onUrlsExpired = null,
+) => {
   const totalSize = file.size
-  let uploaded = 0
+  // Octets transférés par partie (pour agréger la progression globale)
+  const partProgress = new Array(partUrls.length).fill(0)
+  // ETags indexés par numéro de partie (préserve l'ordre malgré le parallélisme)
+  const parts = new Array(partUrls.length)
 
-  for (let i = 0; i < partUrls.length; i++) {
+  const reportProgress = () => {
+    const loaded = partProgress.reduce((sum, n) => sum + n, 0)
+    onProgress?.(Math.round((loaded / totalSize) * 100))
+  }
+
+  // Rafraîchissement des URLs expirées, coordonné une seule fois entre workers.
+  let refreshPromise = null
+  const ensureFreshUrls = async () => {
+    if (!onUrlsExpired) return false
+    if (!refreshPromise) refreshPromise = onUrlsExpired()
+    const fresh = await refreshPromise
+    fresh.forEach((url, idx) => { partUrls[idx] = url })
+    return true
+  }
+
+  const putPart = async (i) => {
     const start = i * chunkSize
     const end = Math.min(start + chunkSize, totalSize)
     const chunk = file.slice(start, end)
-
-    const response = await axios.put(partUrls[i], chunk, {
-      headers: { 'Content-Type': 'application/octet-stream' },
-      signal: abortController?.signal,
-      onUploadProgress: (event) => {
-        const currentUploaded = uploaded + event.loaded
-        const pct = Math.round((currentUploaded / totalSize) * 100)
-        onProgress?.(pct)
-      },
-    })
-
-    // Récupérer l'ETag depuis les headers de la réponse S3
-    const etag = response.headers.etag || response.headers['etag']
-    parts.push({
-      PartNumber: i + 1,
-      ETag: etag,
-    })
-
-    uploaded += (end - start)
+    try {
+      return await axios.put(partUrls[i], chunk, {
+        headers: { 'Content-Type': 'application/octet-stream' },
+        signal: abortController?.signal,
+        onUploadProgress: (event) => {
+          partProgress[i] = event.loaded
+          reportProgress()
+        },
+      })
+    } catch (err) {
+      // URL expirée (403) → rafraîchir une fois puis ré-essayer cette partie
+      if (err.response?.status === 403 && await ensureFreshUrls()) {
+        refreshPromise = null
+        return axios.put(partUrls[i], chunk, {
+          headers: { 'Content-Type': 'application/octet-stream' },
+          signal: abortController?.signal,
+          onUploadProgress: (event) => {
+            partProgress[i] = event.loaded
+            reportProgress()
+          },
+        })
+      }
+      throw err
+    }
   }
+
+  // Index partagé : chaque worker récupère la prochaine partie à traiter.
+  // `nextIndex++` est atomique en JS (mono-thread, pas d'await entre lecture
+  // et incrément), donc pas de double-traitement d'une même partie.
+  let nextIndex = 0
+  const worker = async () => {
+    while (nextIndex < partUrls.length) {
+      const i = nextIndex++
+      const response = await putPart(i)
+      // Récupérer l'ETag depuis les headers de la réponse S3
+      const etag = response.headers.etag || response.headers['etag']
+      parts[i] = { PartNumber: i + 1, ETag: etag }
+      partProgress[i] = Math.min((i + 1) * chunkSize, totalSize) - i * chunkSize
+      reportProgress()
+    }
+  }
+
+  const poolSize = Math.min(concurrency, partUrls.length)
+  await Promise.all(Array.from({ length: poolSize }, () => worker()))
 
   return parts
 }

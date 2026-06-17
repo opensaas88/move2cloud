@@ -11,16 +11,36 @@ Endpoints OVHcloud S3 :
   - https://s3.rbx.io.cloud.ovh.net  (Roubaix)
 """
 
-import math
 import logging
+import math
+
 import boto3
 from botocore.config import Config as BotoConfig
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, ConnectionClosedError, EndpointConnectionError
+from tenacity import (
+    before_sleep_log,
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+)
 
-from app.config import config_store, PRESIGNED_URL_EXPIRY, MULTIPART_CHUNK_SIZE
+from app.config import MULTIPART_CHUNK_SIZE, PRESIGNED_URL_EXPIRY, config_store, settings
 from app.models.schemas import S3Credentials
 
 logger = logging.getLogger(__name__)
+
+# Erreurs réseau transitoires sur lesquelles re-tenter (backoff exponentiel).
+_TRANSIENT_S3_ERRORS = (EndpointConnectionError, ConnectionClosedError, ConnectionError)
+
+# Décorateur de retry réutilisable : 3 tentatives, backoff 1s→4s.
+transient_retry = retry(
+    reraise=True,
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=1, min=1, max=4),
+    retry=retry_if_exception_type(_TRANSIENT_S3_ERRORS),
+    before_sleep=before_sleep_log(logger, logging.WARNING),
+)
 
 
 class S3ObjectNotFoundError(Exception):
@@ -53,19 +73,35 @@ def _get_endpoint_url(creds: S3Credentials) -> str:
     return OVH_S3_ENDPOINTS.get(region, OVH_S3_ENDPOINTS["gra"])
 
 
+# Cache du client boto3 : recréer un client à chaque appel est coûteux
+# (nouvelle session). On le mémoïse tant que les credentials ne changent pas.
+_s3_client_cache: dict = {"signature": None, "client": None}
+
+
+def _s3_signature(creds: S3Credentials) -> tuple:
+    """Signature des credentials déterminant la validité du client en cache."""
+    return (creds.access_key, creds.secret_key, creds.region, _get_endpoint_url(creds))
+
+
 def _get_s3_client():
     """
-    Crée un client boto3 S3 configuré pour OVHcloud Object Storage.
+    Retourne un client boto3 S3 configuré pour OVHcloud Object Storage.
+    Le client est mis en cache et réutilisé tant que les credentials sont
+    identiques ; il est reconstruit dès qu'elles changent.
     Lève une ValueError si les credentials ne sont pas configurées.
     """
     creds: S3Credentials = config_store.s3
     if creds is None:
         raise ValueError("Les credentials OVH Object Storage ne sont pas configurées.")
 
+    signature = _s3_signature(creds)
+    if _s3_client_cache["client"] is not None and _s3_client_cache["signature"] == signature:
+        return _s3_client_cache["client"]
+
     endpoint_url = _get_endpoint_url(creds)
     logger.info(f"Connexion S3 OVHcloud : {endpoint_url}")
 
-    return boto3.client(
+    client = boto3.client(
         "s3",
         aws_access_key_id=creds.access_key,
         aws_secret_access_key=creds.secret_key,
@@ -73,6 +109,9 @@ def _get_s3_client():
         region_name=creds.region,
         config=BotoConfig(signature_version="s3v4"),
     )
+    _s3_client_cache["signature"] = signature
+    _s3_client_cache["client"] = client
+    return client
 
 
 def generate_presigned_put_url(filename: str, content_type: str = "application/octet-stream") -> dict:
@@ -136,19 +175,7 @@ def initiate_multipart_upload(filename: str, file_size: int) -> dict:
         logger.info(f"Fichier de {file_size} octets → {num_parts} parties de {MULTIPART_CHUNK_SIZE} octets")
 
         # Étape 3 : Générer une URL pré-signée pour chaque partie
-        part_urls = []
-        for part_number in range(1, num_parts + 1):
-            url = client.generate_presigned_url(
-                "upload_part",
-                Params={
-                    "Bucket": bucket,
-                    "Key": s3_key,
-                    "UploadId": upload_id,
-                    "PartNumber": part_number,
-                },
-                ExpiresIn=PRESIGNED_URL_EXPIRY,
-            )
-            part_urls.append(url)
+        part_urls = generate_part_urls(s3_key, upload_id, num_parts)
 
         return {
             "upload_id": upload_id,
@@ -159,6 +186,32 @@ def initiate_multipart_upload(filename: str, file_size: int) -> dict:
     except ClientError as e:
         logger.error(f"Erreur multipart init : {e}")
         raise
+
+
+def generate_part_urls(s3_key: str, upload_id: str, num_parts: int) -> list[str]:
+    """
+    (Re)génère les URLs pré-signées des parties d'un upload multipart existant.
+
+    Utile pour rafraîchir des URLs expirées au cours d'un très gros transfert
+    (au-delà de `PRESIGNED_URL_EXPIRY`), sans réinitialiser l'upload.
+    """
+    client = _get_s3_client()
+    bucket = config_store.s3.bucket_name
+
+    part_urls = []
+    for part_number in range(1, num_parts + 1):
+        url = client.generate_presigned_url(
+            "upload_part",
+            Params={
+                "Bucket": bucket,
+                "Key": s3_key,
+                "UploadId": upload_id,
+                "PartNumber": part_number,
+            },
+            ExpiresIn=PRESIGNED_URL_EXPIRY,
+        )
+        part_urls.append(url)
+    return part_urls
 
 
 def complete_multipart_upload(s3_key: str, upload_id: str, parts: list[dict]) -> dict:
@@ -208,9 +261,11 @@ def abort_multipart_upload(s3_key: str, upload_id: str):
         logger.warning(f"Erreur lors de l'annulation multipart : {e}")
 
 
+@transient_retry
 def check_object_exists(s3_key: str) -> dict:
     """
     Vérifie qu'un objet existe dans S3 et retourne ses métadonnées.
+    Re-tenté automatiquement en cas d'erreur réseau transitoire.
 
     Returns:
         dict avec ContentLength, ContentType, etc. (réponse head_object)
@@ -276,6 +331,7 @@ def download_from_s3(s3_key: str, local_path: str, progress_callback=None):
         raise
 
 
+@transient_retry
 def list_vmdk_objects() -> list[dict]:
     """Liste les fichiers VMDK présents dans le bucket S3."""
     client = _get_s3_client()
@@ -311,6 +367,51 @@ def delete_s3_object(s3_key: str):
         logger.warning(f"Erreur suppression S3 : {e}")
 
 
+def cleanup_orphan_multipart_uploads(older_than_hours: int = 24) -> dict:
+    """
+    Annule les uploads multipart inachevés plus anciens que `older_than_hours`.
+    Un upload multipart abandonné laisse des parties **facturées** dans le bucket ;
+    ce nettoyage libère l'espace et réduit les coûts.
+
+    Returns:
+        dict avec le nombre d'uploads inspectés et annulés.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    client = _get_s3_client()
+    bucket = config_store.s3.bucket_name
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=older_than_hours)
+
+    inspected, aborted = 0, 0
+    try:
+        response = client.list_multipart_uploads(Bucket=bucket)
+        for upload in response.get("Uploads", []):
+            inspected += 1
+            initiated = upload.get("Initiated")
+            # Normaliser en aware-datetime pour la comparaison
+            if initiated is not None and initiated.tzinfo is None:
+                initiated = initiated.replace(tzinfo=timezone.utc)
+            if initiated is not None and initiated > cutoff:
+                continue  # Trop récent, possiblement encore en cours
+            try:
+                client.abort_multipart_upload(
+                    Bucket=bucket, Key=upload["Key"], UploadId=upload["UploadId"]
+                )
+                aborted += 1
+                logger.info(
+                    f"Upload multipart orphelin annulé : {upload['Key']} "
+                    f"({upload['UploadId']})"
+                )
+            except ClientError as e:
+                logger.warning(f"Échec annulation upload orphelin : {e}")
+
+        return {"inspected": inspected, "aborted": aborted}
+
+    except ClientError as e:
+        logger.error(f"Erreur listage des uploads multipart : {e}")
+        raise
+
+
 def configure_bucket_cors():
     """
     Configure le CORS sur le bucket OVH Object Storage pour autoriser
@@ -320,10 +421,12 @@ def configure_bucket_cors():
     client = _get_s3_client()
     bucket = config_store.s3.bucket_name
 
+    # Restreint aux origines du frontend (configurables via CORS_ORIGINS)
+    # plutôt qu'un wildcard "*", pour limiter la surface d'attaque.
     cors_config = {
         "CORSRules": [
             {
-                "AllowedOrigins": ["*"],
+                "AllowedOrigins": settings.cors_origins,
                 "AllowedMethods": ["GET", "PUT", "POST", "DELETE", "HEAD"],
                 "AllowedHeaders": ["*"],
                 "ExposeHeaders": ["ETag", "x-amz-request-id"],

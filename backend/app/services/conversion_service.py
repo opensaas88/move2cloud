@@ -9,18 +9,19 @@ Ce service gère son propre état via un dictionnaire de tâches en mémoire.
 En production, utiliser Redis ou une base de données pour persister l'état.
 """
 
-import os
-import uuid
-import shutil
 import asyncio
 import logging
+import os
+import shutil
 import subprocess
-from typing import Optional
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional
 
-from app.config import config_store, TEMP_DIR
-from app.models.schemas import TaskStatus, TaskInfo
-from app.services import s3_service, glance_service
+from app.config import TEMP_DIR, settings
+from app.models.schemas import TaskInfo, TaskStatus
+from app.services import glance_service, s3_service
 from app.services.s3_service import S3ObjectNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,37 @@ logger = logging.getLogger(__name__)
 # ──────────────────────────────────────────────
 _tasks: dict[str, TaskInfo] = {}
 
+# Limite le nombre de conversions exécutées simultanément (CPU + disque).
+# Les tâches au-delà du quota restent en état PENDING jusqu'à libération d'un slot.
+_conversion_semaphore = asyncio.Semaphore(settings.max_concurrent_conversions)
+
+
+#  États terminaux : tâches éligibles à l'éviction après expiration.
+_TERMINAL_STATUSES = {TaskStatus.COMPLETED, TaskStatus.FAILED}
+
+
+def _evict_old_tasks():
+    """
+    Évince les tâches terminées (succès/échec) dont la dernière mise à jour
+    dépasse la rétention configurée (`TASK_RETENTION_SECONDS`).
+    Évite que le registre en mémoire ne croisse indéfiniment.
+    """
+    now = datetime.now(timezone.utc)
+    retention = settings.task_retention_seconds
+    expired = []
+    for task_id, task in _tasks.items():
+        if task.status not in _TERMINAL_STATUSES:
+            continue
+        try:
+            updated = datetime.fromisoformat(task.updated_at)
+        except (ValueError, TypeError):
+            continue
+        if (now - updated).total_seconds() > retention:
+            expired.append(task_id)
+    for task_id in expired:
+        _tasks.pop(task_id, None)
+        logger.info(f"Tâche {task_id} évincée (terminée depuis > {retention}s)")
+
 
 def get_task(task_id: str) -> Optional[TaskInfo]:
     """Récupère les informations d'une tâche par son ID."""
@@ -37,17 +69,59 @@ def get_task(task_id: str) -> Optional[TaskInfo]:
 
 
 def get_all_tasks() -> list[TaskInfo]:
-    """Retourne toutes les tâches (triées par date de création implicite)."""
-    return list(_tasks.values())
+    """Retourne toutes les tâches, triées par date de création décroissante."""
+    _evict_old_tasks()
+    return sorted(_tasks.values(), key=lambda t: t.created_at, reverse=True)
+
+
+async def task_event_stream(task_id: str):
+    """
+    Générateur Server-Sent Events (SSE) pour pousser l'état d'une tâche.
+
+    Émet un événement `data: <TaskInfo JSON>` à chaque changement (statut,
+    progression ou message), puis se termine lorsque la tâche atteint un état
+    terminal. Évite le polling HTTP côté frontend.
+    """
+    last_signature = None
+    # Garde-fou : ne pas streamer indéfiniment si la tâche disparaît.
+    missing_ticks = 0
+
+    while True:
+        task = _tasks.get(task_id)
+        if task is None:
+            missing_ticks += 1
+            if missing_ticks > 5:
+                yield 'event: error\ndata: {"error": "task not found"}\n\n'
+                return
+            await asyncio.sleep(1)
+            continue
+
+        missing_ticks = 0
+        signature = (task.status, task.progress, task.message)
+        if signature != last_signature:
+            last_signature = signature
+            yield f"data: {task.model_dump_json()}\n\n"
+
+        if task.status in _TERMINAL_STATUSES:
+            return
+
+        await asyncio.sleep(1)
 
 
 def _update_task(task_id: str, **kwargs):
-    """Met à jour les champs d'une tâche existante."""
+    """Met à jour les champs d'une tâche existante.
+
+    Les changements de statut sont logués en INFO ; les simples mises à jour
+    de progression en DEBUG, pour éviter d'inonder les logs.
+    """
     if task_id in _tasks:
         task = _tasks[task_id]
+        previous_status = task.status
         for key, value in kwargs.items():
             setattr(task, key, value)
-        logger.info(
+        task.updated_at = datetime.now(timezone.utc).isoformat()
+        log = logger.info if task.status != previous_status else logger.debug
+        log(
             f"Tâche {task_id} : status={task.status}, "
             f"progress={task.progress}%, message={task.message}"
         )
@@ -71,21 +145,32 @@ def _check_disk_space(required_bytes: int, path: str = TEMP_DIR) -> bool:
     return True
 
 
+def _build_qemu_cmd(vmdk_path: str, qcow2_path: str) -> list[str]:
+    """
+    Construit la commande `qemu-img convert` selon la configuration.
+
+    Options (cf. settings) :
+      - compression zlib (`-c`) : réduit la taille transférée au prix de CPU ;
+      - coroutines parallèles (`-m`) : accélère la conversion ;
+      - écritures out-of-order (`-W`) : gain de perf, mais incompatible avec la
+        compression — on ne l'active donc que si la compression est désactivée.
+    """
+    cmd = ["qemu-img", "convert", "-f", "vmdk", "-O", "qcow2"]
+
+    if settings.qemu_compress:
+        cmd.append("-c")  # Compression zlib
+    if settings.qemu_coroutines and settings.qemu_coroutines > 1:
+        cmd += ["-m", str(settings.qemu_coroutines)]
+    if settings.qemu_out_of_order and not settings.qemu_compress:
+        cmd.append("-W")  # Out-of-order writes (incompatible avec -c)
+
+    cmd += ["-p", vmdk_path, qcow2_path]  # -p : progression
+    return cmd
+
+
 def _run_qemu_convert(vmdk_path: str, qcow2_path: str) -> bool:
-    """
-    Convertit un VMDK en QCOW2 compressé via qemu-img.
-    La compression réduit la taille du fichier à transférer
-    sans modifier la taille virtuelle du disque.
-    """
-    cmd = [
-        "qemu-img", "convert",
-        "-f", "vmdk",
-        "-O", "qcow2",
-        "-c",               # Compression zlib
-        "-p",               # Progression
-        vmdk_path,
-        qcow2_path,
-    ]
+    """Convertit un VMDK en QCOW2 via qemu-img (voir `_build_qemu_cmd`)."""
+    cmd = _build_qemu_cmd(vmdk_path, qcow2_path)
 
     logger.info(f"Exécution : {' '.join(cmd)}")
 
@@ -194,9 +279,35 @@ async def run_conversion_pipeline(
     os_type: str = "linux",
 ):
     """
+    Point d'entrée de la conversion (à lancer via asyncio.create_task()).
+
+    Acquiert un slot du sémaphore avant d'exécuter le pipeline : si le quota
+    `MAX_CONCURRENT_CONVERSIONS` est atteint, la tâche reste en PENDING jusqu'à
+    libération d'un slot, ce qui évite de saturer CPU et disque.
+    """
+    async with _conversion_semaphore:
+        await _execute_pipeline(
+            task_id=task_id,
+            s3_key=s3_key,
+            image_name=image_name,
+            min_disk_gb=min_disk_gb,
+            min_ram_mb=min_ram_mb,
+            disk_bus=disk_bus,
+            os_type=os_type,
+        )
+
+
+async def _execute_pipeline(
+    task_id: str,
+    s3_key: str,
+    image_name: str,
+    min_disk_gb: int = 0,
+    min_ram_mb: int = 0,
+    disk_bus: str = "scsi",
+    os_type: str = "linux",
+):
+    """
     Pipeline complet de conversion exécuté en tâche de fond.
-    Cette fonction est conçue pour être appelée via asyncio.create_task()
-    ou BackgroundTasks de FastAPI.
 
     Étapes :
       1. Télécharger le VMDK depuis S3
@@ -236,12 +347,19 @@ async def run_conversion_pipeline(
             message=f"Téléchargement de {filename} depuis Object Storage…",
         )
 
+        # Throttle : ne met à jour la tâche que tous les ≥2 % (ou à la fin)
+        # pour éviter des centaines de mises à jour/logs par téléchargement.
+        last_reported = {"pct": -2}
+
         def download_progress(bytes_transferred, total):
             """Callback de progression du téléchargement."""
-            pct = int((bytes_transferred / total) * 30) + 5  # 5% à 35%
+            pct = min(int((bytes_transferred / total) * 30) + 5, 35)  # 5% à 35%
+            if pct - last_reported["pct"] < 2 and bytes_transferred < total:
+                return
+            last_reported["pct"] = pct
             _update_task(
                 task_id,
-                progress=min(pct, 35),
+                progress=pct,
                 message=f"Téléchargement : {bytes_transferred // (1024*1024)} Mo "
                         f"/ {total // (1024*1024)} Mo",
             )
@@ -414,6 +532,7 @@ def create_conversion_task(
     Crée une nouvelle tâche de conversion et retourne ses informations.
     La tâche doit ensuite être lancée via run_conversion_pipeline().
     """
+    _evict_old_tasks()
     task_id = str(uuid.uuid4())[:8]
 
     task = TaskInfo(

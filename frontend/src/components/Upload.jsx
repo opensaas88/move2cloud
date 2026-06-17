@@ -17,21 +17,14 @@ import {
 } from 'lucide-react'
 import {
   getPresignedUrl, initMultipartUpload, completeMultipartUpload,
-  uploadToS3Direct, uploadMultipart
+  abortMultipartUpload, refreshMultipartUrls, uploadToS3Direct, uploadMultipart
 } from '../api/client'
+import { formatSize } from '../utils/format'
 
 // Seuil pour basculer en multipart (5 Go)
 const MULTIPART_THRESHOLD = 5 * 1024 * 1024 * 1024
 // Taille d'une partie multipart (100 Mo)
 const CHUNK_SIZE = 100 * 1024 * 1024
-
-/** Formater une taille en octets en unité lisible */
-function formatSize(bytes) {
-  if (bytes === 0) return '0 o'
-  const units = ['o', 'Ko', 'Mo', 'Go', 'To']
-  const i = Math.floor(Math.log(bytes) / Math.log(1024))
-  return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`
-}
 
 export default function UploadPanel({ onFileUploaded }) {
   // ── État ───────────────────────────────────
@@ -45,6 +38,8 @@ export default function UploadPanel({ onFileUploaded }) {
 
   const fileInputRef = useRef(null)
   const abortControllerRef = useRef(null)
+  // Référence du multipart en cours (pour pouvoir l'annuler côté serveur)
+  const multipartRef = useRef(null)
 
   // ── Gestion du drag & drop ────────────────
   const handleDragOver = useCallback((e) => {
@@ -85,6 +80,13 @@ export default function UploadPanel({ onFileUploaded }) {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort()
     }
+    // Annuler aussi le multipart côté serveur pour ne pas laisser
+    // de parties orphelines facturées dans le bucket.
+    if (multipartRef.current) {
+      const { s3_key, upload_id } = multipartRef.current
+      abortMultipartUpload(s3_key, upload_id).catch(() => { /* best-effort */ })
+      multipartRef.current = null
+    }
     setUploading(false)
     setStatus('idle')
     setProgress(0)
@@ -109,14 +111,23 @@ export default function UploadPanel({ onFileUploaded }) {
         // ── Mode Multipart (> 5 Go) ──────────
         const initRes = await initMultipartUpload(file.name, file.size)
         const { upload_id, s3_key, part_urls } = initRes.data
+        // Mémoriser pour pouvoir annuler côté serveur en cas d'abandon
+        multipartRef.current = { s3_key, upload_id }
 
         const parts = await uploadMultipart(
           file, part_urls, CHUNK_SIZE,
           (pct) => setProgress(pct),
-          abortControllerRef.current
+          abortControllerRef.current,
+          4,
+          // Rafraîchir les URLs si elles expirent en cours de transfert
+          async () => {
+            const res = await refreshMultipartUrls(s3_key, upload_id, part_urls.length)
+            return res.data.part_urls
+          },
         )
 
         await completeMultipartUpload(s3_key, upload_id, parts)
+        multipartRef.current = null
         resultKey = s3_key
       } else {
         // ── Mode Simple PUT (< 5 Go) ─────────

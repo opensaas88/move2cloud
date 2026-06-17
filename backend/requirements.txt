@@ -6,8 +6,9 @@
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
 
-# Validation des données
+# Validation des données & configuration
 pydantic==2.10.4
+pydantic-settings==2.7.1
 
 # AWS S3 SDK
 boto3==1.36.4
@@ -20,3 +21,9 @@ openstacksdk==4.2.0
 python-multipart==0.0.19
 httpx==0.28.1
 requests>=2.31.0
+
+# Robustesse : retries avec backoff exponentiel
+tenacity==9.0.0
+
+# Observabilité : métriques Prometheus
+prometheus-fastapi-instrumentator==7.0.0

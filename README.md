@@ -10,13 +10,13 @@
 ┌──────────────┐    Pre-signed URL PUT    ┌──────────────────┐
 │   Navigateur │ ────────────────────────→ │  OVH Object      │
 │   (React)    │                           │  Storage (S3)    │
-└──────┬───────┘                           │  sbg/rbx/gra     │
+└──────┬───────┘                           │  gra/sbg/rbx     │
        │ API REST                          └─────┬────────────┘
        ▼                                         │
 ┌──────────────┐     qemu-img convert      ┌────▼──────┐
 │   FastAPI    │ ────────────────────────→  │  .vmdk    │
 │   Backend    │                            │   ↓       │
-│              │     Upload QCOW2           │  .qcow2   │
+│              │     Upload QCOW2 (REST)    │  .qcow2   │
 │              │ ────────────────────────→  └────┬──────┘
 └──────────────┘                                 │
                                                  ▼
@@ -32,7 +32,21 @@
 - L'upload du VMDK va **directement du navigateur vers OVH Object Storage** via des URLs pré-signées (pas de transit par le backend → pas d'OOM).
 - OVHcloud Object Storage est **compatible S3** (endpoints : `s3.gra.io.cloud.ovh.net`, `s3.sbg.io.cloud.ovh.net`, `s3.rbx.io.cloud.ovh.net`).
 - La conversion est exécutée en **tâche de fond** (`asyncio.create_task`) → pas de timeout HTTP.
-- Les propriétés Glance `hw_disk_bus=scsi` et `hw_scsi_model=virtio-scsi` sont appliquées automatiquement.
+- L'import Glance se fait via l'**API REST directe** (`PUT /v2/images/{id}/file`) pour contourner une validation `disk_format` défaillante de certaines versions d'`openstacksdk`.
+- Les propriétés Glance `hw_disk_bus=scsi`, `hw_scsi_model=virtio-scsi`, `hw_vif_model=virtio`, `hw_qemu_guest_agent=yes` sont appliquées automatiquement.
+
+---
+
+## Interface (look & feel)
+
+L'UI adopte un **design clair et épuré** de type tableau de bord :
+
+- Thème clair (fond gris léger avec dégradés radiaux doux), cartes blanches à coins arrondis et ombres légères.
+- **Stepper horizontal numéroté** guidant les 3 étapes du workflow, avec progression animée et coche de validation.
+- Badges d'icônes arrondis à teinte douce (vert émeraude pour le primaire, bleu pour le stockage, indigo pour OVH).
+- Barre supérieure sticky avec logo et pastilles de statut (Config / Upload).
+
+**Design system** centralisé dans `tailwind.config.js` (palettes `brand` / `accent` / `ovh`, ombres `card`) et `src/index.css` (classes utilitaires `.card`, `.input-field`, `.field-label`, `.icon-badge`).
 
 ---
 
@@ -41,7 +55,7 @@
 | Composant | Technologie |
 |-----------|-------------|
 | Backend | Python 3.12, FastAPI, Uvicorn |
-| Frontend | React 18, Tailwind CSS, Vite |
+| Frontend | React 18, Tailwind CSS 3, Vite 6, lucide-react |
 | Object Storage SDK | boto3 (S3-compatible) |
 | OpenStack SDK | openstacksdk |
 | Conversion | qemu-img (qemu-utils) |
@@ -65,7 +79,7 @@
 ```bash
 # Cloner le projet
 git clone <repo-url>
-cd cloud-migration-app
+cd cloud-migration-app-vmware-openstack
 
 # Lancer les services
 docker compose up --build
@@ -92,40 +106,45 @@ npm install
 npm run dev
 ```
 
+> En dev hors Docker, le proxy Vite cible `http://backend:8000` (nom de service Docker).
+> Adaptez `frontend/vite.config.js` (`server.proxy['/api'].target`) vers `http://localhost:8000` si besoin.
+
 ---
 
 ## Structure du projet
 
 ```
-cloud-migration-app/
+cloud-migration-app-vmware-openstack/
 ├── backend/
 │   ├── app/
-│   │   ├── main.py              # Point d'entrée FastAPI
-│   │   ├── config.py            # Configuration & stockage credentials
+│   │   ├── main.py              # Point d'entrée FastAPI (CORS, routers, health)
+│   │   ├── config.py            # Configuration & stockage credentials (mémoire)
 │   │   ├── models/
 │   │   │   └── schemas.py       # Modèles Pydantic (validation)
 │   │   ├── routers/
-│   │   │   ├── settings.py      # Endpoints configuration
-│   │   │   ├── s3.py            # Endpoints upload S3
-│   │   │   └── conversion.py    # Endpoints conversion
+│   │   │   ├── settings.py      # Endpoints configuration & tests connexion
+│   │   │   ├── s3.py            # Endpoints upload S3 (presigned / multipart)
+│   │   │   └── conversion.py    # Endpoints conversion & flavors
 │   │   └── services/
-│   │       ├── s3_service.py    # Logique S3 (presigned URLs, multipart)
-│   │       ├── glance_service.py # Import OpenStack Glance
-│   │       └── conversion_service.py # Pipeline VMDK → QCOW2
+│   │       ├── s3_service.py    # Logique S3 (presigned URLs, multipart, CORS)
+│   │       ├── glance_service.py # Import OpenStack Glance + flavors Nova
+│   │       └── conversion_service.py # Pipeline VMDK → QCOW2 → Glance
 │   ├── requirements.txt
 │   └── Dockerfile
 ├── frontend/
 │   ├── src/
-│   │   ├── App.jsx              # Composant racine (workflow)
+│   │   ├── App.jsx              # Composant racine (stepper + workflow)
+│   │   ├── index.css            # Design system (thème clair, utilitaires)
 │   │   ├── components/
 │   │   │   ├── Settings.jsx     # Formulaire credentials
 │   │   │   ├── Upload.jsx       # Upload VMDK (drag & drop)
 │   │   │   └── TaskMonitor.jsx  # Suivi des conversions
 │   │   └── api/
 │   │       └── client.js        # Client API axios
-│   ├── package.json
-│   └── tailwind.config.js
+│   ├── package.json · tailwind.config.js · vite.config.js
+│   └── Dockerfile               # Build multi-stage (Node → Nginx)
 ├── docker-compose.yml
+├── IMPROVEMENTS.md              # Roadmap des améliorations & optimisations
 └── README.md
 ```
 
@@ -133,10 +152,10 @@ cloud-migration-app/
 
 ## Workflow d'utilisation
 
-1. **Configurer** les credentials OVH Object Storage et OVH OpenStack dans l'onglet "Configuration"
-2. **Uploader** un fichier `.vmdk` (drag & drop ou sélection) → envoi direct vers Object Storage
-3. **Convertir** → le backend télécharge le VMDK, le convertit en QCOW2, et l'importe dans Glance
-4. **Vérifier** l'image dans votre console OVHcloud Public Cloud
+1. **Configurer** les credentials OVH Object Storage et OVH OpenStack dans l'étape « Configuration » (test de connexion + configuration CORS automatique du bucket).
+2. **Uploader** un fichier `.vmdk` (drag & drop ou sélection) → envoi direct vers Object Storage (PUT simple < 5 Go, multipart au-delà).
+3. **Convertir & Importer** → le backend télécharge le VMDK, le convertit en QCOW2 (compressé), ajuste éventuellement la taille virtuelle (flavor cible), puis l'importe dans Glance.
+4. **Vérifier** l'image dans votre console OVHcloud Public Cloud.
 
 ---
 
@@ -144,27 +163,26 @@ cloud-migration-app/
 
 | Méthode | Endpoint | Description |
 |---------|----------|-------------|
+| `GET`  | `/health` | Healthcheck |
 | `POST` | `/api/settings/s3` | Configurer credentials Object Storage |
 | `POST` | `/api/settings/ovh` | Configurer credentials OpenStack |
-| `POST` | `/api/settings/test/s3` | Tester la connexion Object Storage |
+| `POST` | `/api/settings/all` | Configurer S3 + OVH en une requête |
+| `GET`  | `/api/settings/status` | État de la configuration (sans secrets) |
+| `POST` | `/api/settings/test/s3` | Tester la connexion Object Storage (+ CORS) |
 | `POST` | `/api/settings/test/ovh` | Tester la connexion OpenStack |
 | `POST` | `/api/s3/presigned-url` | Générer URL pré-signée PUT |
 | `POST` | `/api/s3/multipart/init` | Initialiser upload multipart |
 | `POST` | `/api/s3/multipart/complete` | Finaliser upload multipart |
+| `POST` | `/api/s3/multipart/abort` | Annuler un upload multipart |
 | `GET`  | `/api/s3/objects` | Lister les VMDK dans S3 |
 | `POST` | `/api/conversion/start` | Lancer une conversion |
 | `GET`  | `/api/conversion/tasks/{id}` | Statut d'une tâche |
 | `GET`  | `/api/conversion/tasks` | Lister toutes les tâches |
+| `GET`  | `/api/conversion/flavors` | Lister les flavors OVHcloud (Nova) |
 
 ---
 
-## Considérations de production
+## Améliorations & optimisations
 
-Ce POC est fonctionnel mais nécessiterait les améliorations suivantes pour la production :
-
-- **Persistance des tâches** : Utiliser Redis ou PostgreSQL au lieu de la mémoire
-- **File de tâches** : Remplacer `asyncio.create_task` par Celery + Redis pour la scalabilité
-- **Sécurité** : Stocker les credentials dans un vault (HashiCorp Vault, AWS Secrets Manager)
-- **Monitoring** : Ajouter Prometheus + Grafana pour le suivi des conversions
-- **Stockage** : Monter un volume NFS ou un disque SSD dédié pour les fichiers temporaires
-- **Authentification** : Ajouter OAuth2/OIDC pour sécuriser l'accès à l'application
+Ce POC est fonctionnel. Les pistes d'amélioration (sécurité, performance, robustesse,
+scalabilité, UX, qualité) sont détaillées et priorisées dans **[IMPROVEMENTS.md](IMPROVEMENTS.md)**.
