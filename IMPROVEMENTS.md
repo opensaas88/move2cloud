@@ -126,14 +126,14 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 - **Problème** : état en mémoire + `asyncio.create_task` ne survivent pas au redémarrage et ne scalent pas horizontalement.
 - **Proposition** : **Celery + Redis** (ou RQ) pour la file, **PostgreSQL/Redis** pour l'état des tâches. Permet plusieurs workers et la reprise.
 
-### P2 — Observabilité ✅ *partiel (métriques Prometheus ; logs JSON à venir)*
+### P2 — Observabilité ✅ *implémenté (métriques Prometheus + logs JSON structurés)*
 - **Proposition** : métriques Prometheus (durée des étapes, débit, taux d'échec), traces, et logs structurés (JSON) ; dashboard Grafana.
 
 ### P2 — Healthcheck enrichi ✅ *implémenté*
 - **Problème** : `/health` ne vérifie que la vivacité de l'API.
 - **Proposition** : vérifier la présence de `qemu-img` et l'espace disque de `TEMP_DIR` (readiness probe).
 
-### P3 — Conteneurs durcis ✅ *partiel (backend non-root ; pin/Trivy à venir)*
+### P3 — Conteneurs durcis ✅ *implémenté (backend non-root + scan Trivy en CI ; pinning par digest à venir)*
 - **Proposition** : exécuter le backend en **utilisateur non-root**, build frontend déjà multi-stage (OK), pinner les versions de base images, scan de vulnérabilités (Trivy).
 
 ---

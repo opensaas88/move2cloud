@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     # Répertoire temporaire pour les conversions (VMDK + QCOW2)
     temp_dir: str = "/tmp/cloud-migration"
 
+    # Logging : niveau et format ("text" lisible en dev, "json" structuré en prod)
+    log_level: str = "INFO"
+    log_format: str = "text"
+
     # Taille d'une partie pour le multipart upload (100 Mo)
     multipart_chunk_size: int = 100 * 1024 * 1024
 

@@ -53,3 +53,19 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  security:
+    name: Scan vulnérabilités (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trivy — scan du système de fichiers
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          # Non bloquant : rapport informatif (les dépendances sont déjà épinglées).
+          exit-code: "0"

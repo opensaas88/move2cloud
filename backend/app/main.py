@@ -15,17 +15,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import settings as app_settings
+from app.logging_config import setup_logging
 from app.models.schemas import HealthResponse
 from app.routers import conversion, s3, settings
 
 # ──────────────────────────────────────────────
-#  Configuration du logging
+#  Configuration du logging (texte ou JSON structuré)
 # ──────────────────────────────────────────────
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s │ %(levelname)-8s │ %(name)s │ %(message)s",
-    datefmt="%H:%M:%S",
-)
+setup_logging(app_settings.log_level, app_settings.log_format)
 logger = logging.getLogger(__name__)
 
 
