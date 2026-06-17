@@ -17,6 +17,7 @@ import logging
 import subprocess
 from typing import Optional
 from pathlib import Path
+from datetime import datetime, timezone
 
 from app.config import config_store, settings, TEMP_DIR
 from app.models.schemas import TaskStatus, TaskInfo
@@ -35,14 +36,42 @@ _tasks: dict[str, TaskInfo] = {}
 _conversion_semaphore = asyncio.Semaphore(settings.max_concurrent_conversions)
 
 
+#  États terminaux : tâches éligibles à l'éviction après expiration.
+_TERMINAL_STATUSES = {TaskStatus.COMPLETED, TaskStatus.FAILED}
+
+
+def _evict_old_tasks():
+    """
+    Évince les tâches terminées (succès/échec) dont la dernière mise à jour
+    dépasse la rétention configurée (`TASK_RETENTION_SECONDS`).
+    Évite que le registre en mémoire ne croisse indéfiniment.
+    """
+    now = datetime.now(timezone.utc)
+    retention = settings.task_retention_seconds
+    expired = []
+    for task_id, task in _tasks.items():
+        if task.status not in _TERMINAL_STATUSES:
+            continue
+        try:
+            updated = datetime.fromisoformat(task.updated_at)
+        except (ValueError, TypeError):
+            continue
+        if (now - updated).total_seconds() > retention:
+            expired.append(task_id)
+    for task_id in expired:
+        _tasks.pop(task_id, None)
+        logger.info(f"Tâche {task_id} évincée (terminée depuis > {retention}s)")
+
+
 def get_task(task_id: str) -> Optional[TaskInfo]:
     """Récupère les informations d'une tâche par son ID."""
     return _tasks.get(task_id)
 
 
 def get_all_tasks() -> list[TaskInfo]:
-    """Retourne toutes les tâches (triées par date de création implicite)."""
-    return list(_tasks.values())
+    """Retourne toutes les tâches, triées par date de création décroissante."""
+    _evict_old_tasks()
+    return sorted(_tasks.values(), key=lambda t: t.created_at, reverse=True)
 
 
 def _update_task(task_id: str, **kwargs):
@@ -56,6 +85,7 @@ def _update_task(task_id: str, **kwargs):
         previous_status = task.status
         for key, value in kwargs.items():
             setattr(task, key, value)
+        task.updated_at = datetime.now(timezone.utc).isoformat()
         log = logger.info if task.status != previous_status else logger.debug
         log(
             f"Tâche {task_id} : status={task.status}, "
@@ -83,19 +113,24 @@ def _check_disk_space(required_bytes: int, path: str = TEMP_DIR) -> bool:
 
 def _run_qemu_convert(vmdk_path: str, qcow2_path: str) -> bool:
     """
-    Convertit un VMDK en QCOW2 compressé via qemu-img.
-    La compression réduit la taille du fichier à transférer
-    sans modifier la taille virtuelle du disque.
+    Convertit un VMDK en QCOW2 via qemu-img.
+
+    Les options sont configurables (cf. settings) :
+      - compression zlib (`-c`) : réduit la taille transférée au prix de CPU ;
+      - coroutines parallèles (`-m`) : accélère la conversion ;
+      - écritures out-of-order (`-W`) : gain de perf, mais incompatible avec la
+        compression — on ne l'active donc que si la compression est désactivée.
     """
-    cmd = [
-        "qemu-img", "convert",
-        "-f", "vmdk",
-        "-O", "qcow2",
-        "-c",               # Compression zlib
-        "-p",               # Progression
-        vmdk_path,
-        qcow2_path,
-    ]
+    cmd = ["qemu-img", "convert", "-f", "vmdk", "-O", "qcow2"]
+
+    if settings.qemu_compress:
+        cmd.append("-c")  # Compression zlib
+    if settings.qemu_coroutines and settings.qemu_coroutines > 1:
+        cmd += ["-m", str(settings.qemu_coroutines)]
+    if settings.qemu_out_of_order and not settings.qemu_compress:
+        cmd.append("-W")  # Out-of-order writes (incompatible avec -c)
+
+    cmd += ["-p", vmdk_path, qcow2_path]  # -p : progression
 
     logger.info(f"Exécution : {' '.join(cmd)}")
 
@@ -457,6 +492,7 @@ def create_conversion_task(
     Crée une nouvelle tâche de conversion et retourne ses informations.
     La tâche doit ensuite être lancée via run_conversion_pipeline().
     """
+    _evict_old_tasks()
     task_id = str(uuid.uuid4())[:8]
 
     task = TaskInfo(

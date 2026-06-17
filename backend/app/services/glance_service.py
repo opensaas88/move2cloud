@@ -22,13 +22,32 @@ from app.models.schemas import OVHCredentials
 logger = logging.getLogger(__name__)
 
 
+# Cache de la connexion OpenStack : éviter de ré-authentifier (Keystone) à
+# chaque appel. La connexion gère elle-même le rafraîchissement du token expiré.
+_openstack_conn_cache: dict = {"signature": None, "conn": None}
+
+
+def _ovh_signature(creds: OVHCredentials) -> tuple:
+    """Signature des credentials déterminant la validité de la connexion en cache."""
+    return (
+        creds.auth_url, creds.project_id, creds.username,
+        creds.password, creds.user_domain_name, creds.region,
+    )
+
+
 def _get_openstack_connection():
     """
-    Crée une connexion OpenStack à partir des credentials OVH stockées.
+    Retourne une connexion OpenStack à partir des credentials OVH stockées.
+    La connexion est mise en cache et réutilisée tant que les credentials sont
+    identiques (le token Keystone est rafraîchi automatiquement par le SDK).
     """
     creds: OVHCredentials = config_store.ovh
     if creds is None:
         raise ValueError("Les credentials OVH ne sont pas configurées.")
+
+    signature = _ovh_signature(creds)
+    if _openstack_conn_cache["conn"] is not None and _openstack_conn_cache["signature"] == signature:
+        return _openstack_conn_cache["conn"]
 
     try:
         conn = openstack.connect(
@@ -43,6 +62,8 @@ def _get_openstack_connection():
             identity_api_version="3",
         )
         logger.info(f"Connexion OpenStack établie (région: {creds.region})")
+        _openstack_conn_cache["signature"] = signature
+        _openstack_conn_cache["conn"] = conn
         return conn
 
     except SDKException as e:

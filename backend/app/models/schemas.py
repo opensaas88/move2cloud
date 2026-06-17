@@ -7,6 +7,12 @@ la logique de validation et la documentation OpenAPI.
 from pydantic import BaseModel, Field
 from typing import Optional
 from enum import Enum
+from datetime import datetime, timezone
+
+
+def _utc_now_iso() -> str:
+    """Horodatage ISO 8601 en UTC (pour created_at / updated_at)."""
+    return datetime.now(timezone.utc).isoformat()
 
 
 # ──────────────────────────────────────────────
@@ -138,6 +144,8 @@ class TaskInfo(BaseModel):
     image_name: Optional[str] = None
     glance_image_id: Optional[str] = None
     error: Optional[str] = None
+    created_at: str = Field(default_factory=_utc_now_iso, description="Date de création (ISO UTC)")
+    updated_at: str = Field(default_factory=_utc_now_iso, description="Dernière mise à jour (ISO UTC)")
 
 
 class FlavorInfo(BaseModel):
@@ -155,9 +163,13 @@ class FlavorInfo(BaseModel):
 # ──────────────────────────────────────────────
 
 class HealthResponse(BaseModel):
-    """Réponse du healthcheck."""
+    """Réponse du healthcheck (readiness)."""
     status: str = "ok"
     version: str = "1.0.0"
+    checks: dict = Field(
+        default_factory=dict,
+        description="Détail des vérifications (qemu-img, espace disque…)"
+    )
 
 
 class S3ObjectInfo(BaseModel):

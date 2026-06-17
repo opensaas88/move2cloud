@@ -6,6 +6,7 @@ Lancement :
     uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 """
 
+import shutil
 import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
@@ -90,5 +91,28 @@ async def root():
 
 @app.get("/health", response_model=HealthResponse, summary="Healthcheck")
 async def health():
-    """Vérification de l'état de santé de l'API."""
-    return HealthResponse(status="ok", version="1.0.0")
+    """
+    Vérification de l'état de santé de l'API (readiness probe) :
+    présence de `qemu-img` et espace disque disponible dans TEMP_DIR.
+    """
+    qemu_ok = shutil.which("qemu-img") is not None
+
+    try:
+        usage = shutil.disk_usage(app_settings.temp_dir)
+        free_gb = usage.free // (1024 ** 3)
+        disk_ok = usage.free > (1024 ** 3)  # au moins 1 Go libre
+    except OSError:
+        free_gb = 0
+        disk_ok = False
+
+    status = "ok" if (qemu_ok and disk_ok) else "degraded"
+    return HealthResponse(
+        status=status,
+        version="1.0.0",
+        checks={
+            "qemu_img": "ok" if qemu_ok else "missing",
+            "temp_dir": app_settings.temp_dir,
+            "temp_dir_free_gb": free_gb,
+            "disk_space": "ok" if disk_ok else "low",
+        },
+    )

@@ -53,19 +53,35 @@ def _get_endpoint_url(creds: S3Credentials) -> str:
     return OVH_S3_ENDPOINTS.get(region, OVH_S3_ENDPOINTS["gra"])
 
 
+# Cache du client boto3 : recréer un client à chaque appel est coûteux
+# (nouvelle session). On le mémoïse tant que les credentials ne changent pas.
+_s3_client_cache: dict = {"signature": None, "client": None}
+
+
+def _s3_signature(creds: S3Credentials) -> tuple:
+    """Signature des credentials déterminant la validité du client en cache."""
+    return (creds.access_key, creds.secret_key, creds.region, _get_endpoint_url(creds))
+
+
 def _get_s3_client():
     """
-    Crée un client boto3 S3 configuré pour OVHcloud Object Storage.
+    Retourne un client boto3 S3 configuré pour OVHcloud Object Storage.
+    Le client est mis en cache et réutilisé tant que les credentials sont
+    identiques ; il est reconstruit dès qu'elles changent.
     Lève une ValueError si les credentials ne sont pas configurées.
     """
     creds: S3Credentials = config_store.s3
     if creds is None:
         raise ValueError("Les credentials OVH Object Storage ne sont pas configurées.")
 
+    signature = _s3_signature(creds)
+    if _s3_client_cache["client"] is not None and _s3_client_cache["signature"] == signature:
+        return _s3_client_cache["client"]
+
     endpoint_url = _get_endpoint_url(creds)
     logger.info(f"Connexion S3 OVHcloud : {endpoint_url}")
 
-    return boto3.client(
+    client = boto3.client(
         "s3",
         aws_access_key_id=creds.access_key,
         aws_secret_access_key=creds.secret_key,
@@ -73,6 +89,9 @@ def _get_s3_client():
         region_name=creds.region,
         config=BotoConfig(signature_version="s3v4"),
     )
+    _s3_client_cache["signature"] = signature
+    _s3_client_cache["client"] = client
+    return client
 
 
 def generate_presigned_put_url(filename: str, content_type: str = "application/octet-stream") -> dict:

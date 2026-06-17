@@ -6,10 +6,14 @@ le **problème observé**, l'**emplacement**, la **proposition** et l'**impact**
 Priorités : **P1** (à traiter en priorité), **P2** (important), **P3** (confort / long terme).
 Les **⚡ quick wins** sont des changements à faible effort et fort rapport bénéfice/coût.
 
-> ✅ **Déjà implémentés** (lot « quick wins ») : restriction du CORS bucket, origines
+> ✅ **Déjà implémentés — lot « quick wins »** : restriction du CORS bucket, origines
 > CORS backend via env, parallélisation du multipart, throttling progression/logs,
-> `.env.example` + `pydantic-settings`, sémaphore de concurrence. Détails ci-dessous
-> et synthèse en fin de document.
+> `.env.example` + `pydantic-settings`, sémaphore de concurrence.
+>
+> ✅ **Déjà implémentés — lot « P2 »** : cache des clients boto3/OpenStack,
+> `qemu-img` (parallélisme `-m/-W` + compression configurable), healthcheck enrichi
+> (qemu-img + espace disque), cycle de vie des tâches (`created_at`/`updated_at` +
+> éviction TTL). Détails ci-dessous (items marqués ✅).
 
 ---
 
@@ -48,12 +52,12 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 - **Emplacement** : `frontend/src/api/client.js` (`uploadMultipart`).
 - **Proposition** : envoyer 3–4 parties en parallèle (pool de promesses), agréger la progression par cumul d'octets. Gain typique ×2–×4 sur le temps d'upload.
 
-### P2 — Mettre en cache les clients boto3 / OpenStack
+### P2 — Mettre en cache les clients boto3 / OpenStack ✅ *implémenté*
 - **Problème** : un nouveau client est créé à **chaque appel** (`_get_s3_client`, `_get_openstack_connection`), ce qui recrée sessions et ré-authentifie (Keystone) inutilement.
 - **Emplacement** : `s3_service.py`, `glance_service.py`.
 - **Proposition** : mémoïser le client tant que les credentials ne changent pas (invalidation au `config_store.s3/ovh` setter). Réduit la latence des opérations Glance/Nova.
 
-### P2 — Conversion qemu-img : exposer le niveau de parallélisme et la compression
+### P2 — Conversion qemu-img : exposer le niveau de parallélisme et la compression ✅ *implémenté*
 - **Problème** : `qemu-img convert -c` (compression zlib) est **CPU-intensif** et systématique ; pas de parallélisme explicite.
 - **Emplacement** : `conversion_service.py` (`_run_qemu_convert`).
 - **Proposition** :
@@ -84,7 +88,7 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 - **Emplacement** : `backend/app/config.py`, `s3_service.py`.
 - **Proposition** : augmenter l'expiration (ou la rendre configurable) et/ou permettre la **régénération** des URLs de parties expirées. *(Partiellement fait : défaut porté à 24 h et configurable via `PRESIGNED_URL_EXPIRY`.)*
 
-### P2 — Cycle de vie & nettoyage des tâches en mémoire
+### P2 — Cycle de vie & nettoyage des tâches en mémoire ✅ *implémenté*
 - **Problème** : le registre `_tasks` **croît indéfiniment** (jamais purgé) ; perdu au redémarrage.
 - **Emplacement** : `conversion_service.py` (`_tasks`).
 - **Proposition** : TTL/éviction des tâches terminées, et persistance (cf. §4). Ajouter un champ `created_at`/`updated_at` pour le tri et l'expiration.
@@ -113,7 +117,7 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 ### P2 — Observabilité
 - **Proposition** : métriques Prometheus (durée des étapes, débit, taux d'échec), traces, et logs structurés (JSON) ; dashboard Grafana.
 
-### P2 — Healthcheck enrichi
+### P2 — Healthcheck enrichi ✅ *implémenté*
 - **Problème** : `/health` ne vérifie que la vivacité de l'API.
 - **Proposition** : vérifier la présence de `qemu-img` et l'espace disque de `TEMP_DIR` (readiness probe).
 

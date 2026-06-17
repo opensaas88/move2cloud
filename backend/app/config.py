@@ -40,6 +40,17 @@ class Settings(BaseSettings):
     # Nombre maximum de conversions exécutées en parallèle (CPU/disque)
     max_concurrent_conversions: int = 2
 
+    # Durée de rétention des tâches terminées (succès/échec) avant éviction, en s
+    task_retention_seconds: int = 24 * 3600
+
+    # ── Paramètres qemu-img (conversion VMDK → QCOW2) ──
+    # Compression zlib : réduit la taille transférée au prix de CPU.
+    qemu_compress: bool = True
+    # Nombre de coroutines parallèles (`-m`) pour accélérer la conversion.
+    qemu_coroutines: int = 8
+    # Écritures out-of-order (`-W`) : gain de perf, désactivé si compression.
+    qemu_out_of_order: bool = True
+
     # Origines autorisées pour le CORS (backend FastAPI + bucket Object Storage).
     # NoDecode : on désactive le décodage JSON automatique de pydantic-settings
     # pour pouvoir fournir une liste CSV (`a,b,c`) via l'environnement.
