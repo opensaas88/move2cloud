@@ -164,6 +164,11 @@ cloud-migration-app-vmware-openstack/
 | Méthode | Endpoint | Description |
 |---------|----------|-------------|
 | `GET`  | `/health` | Healthcheck |
+| `GET`  | `/api/auth/config` | Indique si la connexion GitHub est activée |
+| `GET`  | `/api/auth/github/login` | Démarrer la connexion GitHub (OAuth) |
+| `GET`  | `/api/auth/github/callback` | Callback OAuth GitHub |
+| `GET`  | `/api/auth/me` | Utilisateur connecté |
+| `POST` | `/api/auth/logout` | Se déconnecter |
 | `POST` | `/api/settings/s3` | Configurer credentials Object Storage |
 | `POST` | `/api/settings/ovh` | Configurer credentials OpenStack |
 | `POST` | `/api/settings/all` | Configurer S3 + OVH en une requête |
@@ -179,6 +184,30 @@ cloud-migration-app-vmware-openstack/
 | `GET`  | `/api/conversion/tasks/{id}` | Statut d'une tâche |
 | `GET`  | `/api/conversion/tasks` | Lister toutes les tâches |
 | `GET`  | `/api/conversion/flavors` | Lister les flavors OVHcloud (Nova) |
+
+---
+
+## Authentification GitHub (optionnelle)
+
+Une page de connexion **« Se connecter avec GitHub »** protège l'application
+lorsque l'OAuth est configuré. Tant que `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`
+ne sont pas renseignés, l'application reste ouverte (mode dev).
+
+1. Créer une **OAuth App** sur <https://github.com/settings/developers>
+   - *Authorization callback URL* : `https://<votre-domaine>/api/auth/github/callback`
+2. Renseigner les variables (cf. `backend/.env.example`) :
+
+   ```env
+   GITHUB_CLIENT_ID=...
+   GITHUB_CLIENT_SECRET=...
+   SESSION_SECRET=<clé aléatoire ≥ 32 caractères>
+   # Optionnel : restreindre l'accès à certains comptes
+   GITHUB_ALLOWED_LOGINS=alice,bob
+   ```
+
+Une fois activé, toutes les routes `/api/*` (hors `/api/auth/*`) exigent une
+session GitHub valide. Le **jeton d'API** (`API_TOKEN` → en-tête `X-API-Token`)
+reste accepté en parallèle pour les accès programmatiques.
 
 ---
 

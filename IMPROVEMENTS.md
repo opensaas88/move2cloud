@@ -50,6 +50,7 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 ### P2 — Authentification de l'application ✅ *implémenté*
 - **Problème** : aucune authentification ; toute personne accédant à l'URL peut piloter des migrations.
 - **Proposition** : OAuth2/OIDC (ex. Keycloak) ou au minimum un token d'API + reverse-proxy authentifié.
+- **Fait** : **page de connexion GitHub (OAuth2)** avec session cookie signée + liste blanche optionnelle de logins (`routers/auth.py`, `components/Login.jsx`), **et** jeton d'API (`X-API-Token`) pour l'accès programmatique. Les deux protègent `/api/*` (hors `/api/auth/*`).
 
 ### P3 — Validation serveur du contenu uploadé ✅ *implémenté*
 - **Problème** : seul le suffixe `.vmdk` est vérifié côté navigateur.

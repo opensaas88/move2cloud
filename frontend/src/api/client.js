@@ -12,7 +12,27 @@ const api = axios.create({
   baseURL: API_BASE,
   timeout: 30000, // 30s pour les requêtes classiques
   headers: { 'Content-Type': 'application/json' },
+  withCredentials: true, // envoyer le cookie de session (auth GitHub)
 })
+
+// ──────────────────────────────────────────────
+//  Authentification (GitHub OAuth)
+// ──────────────────────────────────────────────
+
+/** Indique si la connexion GitHub est activée côté serveur */
+export const getAuthConfig = () =>
+  api.get('/auth/config')
+
+/** Récupérer l'utilisateur connecté (401 si non authentifié) */
+export const getCurrentUser = () =>
+  api.get('/auth/me')
+
+/** Se déconnecter */
+export const logout = () =>
+  api.post('/auth/logout')
+
+/** URL de démarrage de la connexion GitHub (redirection pleine page) */
+export const githubLoginUrl = () => `${API_BASE}/auth/github/login`
 
 // ──────────────────────────────────────────────
 //  Settings (Configuration des credentials)
