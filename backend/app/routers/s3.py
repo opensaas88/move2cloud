@@ -21,6 +21,7 @@ from app.config import MULTIPART_CHUNK_SIZE, config_store, settings
 from app.models.schemas import (
     MultipartCompleteRequest,
     MultipartInitResponse,
+    MultipartRefreshRequest,
     PresignedURLRequest,
     PresignedURLResponse,
 )
@@ -147,6 +148,26 @@ async def complete_multipart(request: MultipartCompleteRequest):
 
     except Exception as e:
         logger.error(f"Erreur finalisation multipart : {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/multipart/refresh-urls", summary="Régénérer les URLs de parties expirées")
+async def refresh_multipart_urls(request: MultipartRefreshRequest):
+    """
+    Régénère les URLs pré-signées des parties d'un upload multipart en cours.
+    Permet de poursuivre un très gros transfert dont les URLs initiales ont
+    expiré, sans réinitialiser l'upload.
+    """
+    if config_store.s3 is None:
+        raise HTTPException(status_code=400, detail="Credentials Object Storage non configurées.")
+
+    try:
+        part_urls = s3_service.generate_part_urls(
+            request.s3_key, request.upload_id, request.num_parts
+        )
+        return {"s3_key": request.s3_key, "upload_id": request.upload_id, "part_urls": part_urls}
+    except Exception as e:
+        logger.error(f"Erreur régénération URLs multipart : {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 

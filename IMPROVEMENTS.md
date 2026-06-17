@@ -95,10 +95,10 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 - **Emplacement** : `backend/app/routers/conversion.py` (`start_conversion`).
 - **Proposition** : `asyncio.Semaphore` (ou file) bornant la concurrence (ex. `MAX_CONCURRENT_CONVERSIONS`), tâches au-delà mises en attente.
 
-### P2 — Expiration des URLs pré-signées vs gros uploads
+### P2 — Expiration des URLs pré-signées vs gros uploads ✅ *implémenté*
 - **Problème** : `PRESIGNED_URL_EXPIRY = 3600` (1 h). Un upload multipart de plusieurs centaines de Go peut dépasser 1 h → les URLs de parties expirent en cours de transfert.
 - **Emplacement** : `backend/app/config.py`, `s3_service.py`.
-- **Proposition** : augmenter l'expiration (ou la rendre configurable) et/ou permettre la **régénération** des URLs de parties expirées. *(Partiellement fait : défaut porté à 24 h et configurable via `PRESIGNED_URL_EXPIRY`.)*
+- **Proposition** : augmenter l'expiration (ou la rendre configurable) et/ou permettre la **régénération** des URLs de parties expirées. *(Fait : défaut porté à 24 h et configurable via `PRESIGNED_URL_EXPIRY` ; endpoint `POST /api/s3/multipart/refresh-urls` + ré-essai automatique côté frontend sur HTTP 403.)*
 
 ### P2 — Cycle de vie & nettoyage des tâches en mémoire ✅ *implémenté*
 - **Problème** : le registre `_tasks` **croît indéfiniment** (jamais purgé) ; perdu au redémarrage.

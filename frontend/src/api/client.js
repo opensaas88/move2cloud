@@ -66,6 +66,14 @@ export const completeMultipartUpload = (s3Key, uploadId, parts) =>
 export const abortMultipartUpload = (s3Key, uploadId) =>
   api.post(`/s3/multipart/abort?s3_key=${s3Key}&upload_id=${uploadId}`)
 
+/** Régénérer les URLs pré-signées des parties (URLs expirées) */
+export const refreshMultipartUrls = (s3Key, uploadId, numParts) =>
+  api.post('/s3/multipart/refresh-urls', {
+    s3_key: s3Key,
+    upload_id: uploadId,
+    num_parts: numParts,
+  })
+
 /** Lister les fichiers VMDK dans S3 */
 export const listS3Objects = () =>
   api.get('/s3/objects')
@@ -143,9 +151,11 @@ export const uploadToS3Direct = (presignedUrl, file, onProgress, abortController
  * @param {Function} onProgress - Callback (pourcentage global 0-100)
  * @param {AbortController} abortController - Pour annuler
  * @param {number} concurrency - Nombre de parties envoyées simultanément
+ * @param {Function} [onUrlsExpired] - Optionnel : async () => string[] renvoyant
+ *        des URLs fraîches, appelé si une partie renvoie 403 (URL expirée).
  */
 export const uploadMultipart = async (
-  file, partUrls, chunkSize, onProgress, abortController, concurrency = 4,
+  file, partUrls, chunkSize, onProgress, abortController, concurrency = 4, onUrlsExpired = null,
 ) => {
   const totalSize = file.size
   // Octets transférés par partie (pour agréger la progression globale)
@@ -158,18 +168,22 @@ export const uploadMultipart = async (
     onProgress?.(Math.round((loaded / totalSize) * 100))
   }
 
-  // Index partagé : chaque worker récupère la prochaine partie à traiter.
-  // `nextIndex++` est atomique en JS (mono-thread, pas d'await entre lecture
-  // et incrément), donc pas de double-traitement d'une même partie.
-  let nextIndex = 0
-  const worker = async () => {
-    while (nextIndex < partUrls.length) {
-      const i = nextIndex++
-      const start = i * chunkSize
-      const end = Math.min(start + chunkSize, totalSize)
-      const chunk = file.slice(start, end)
+  // Rafraîchissement des URLs expirées, coordonné une seule fois entre workers.
+  let refreshPromise = null
+  const ensureFreshUrls = async () => {
+    if (!onUrlsExpired) return false
+    if (!refreshPromise) refreshPromise = onUrlsExpired()
+    const fresh = await refreshPromise
+    fresh.forEach((url, idx) => { partUrls[idx] = url })
+    return true
+  }
 
-      const response = await axios.put(partUrls[i], chunk, {
+  const putPart = async (i) => {
+    const start = i * chunkSize
+    const end = Math.min(start + chunkSize, totalSize)
+    const chunk = file.slice(start, end)
+    try {
+      return await axios.put(partUrls[i], chunk, {
         headers: { 'Content-Type': 'application/octet-stream' },
         signal: abortController?.signal,
         onUploadProgress: (event) => {
@@ -177,11 +191,35 @@ export const uploadMultipart = async (
           reportProgress()
         },
       })
+    } catch (err) {
+      // URL expirée (403) → rafraîchir une fois puis ré-essayer cette partie
+      if (err.response?.status === 403 && await ensureFreshUrls()) {
+        refreshPromise = null
+        return axios.put(partUrls[i], chunk, {
+          headers: { 'Content-Type': 'application/octet-stream' },
+          signal: abortController?.signal,
+          onUploadProgress: (event) => {
+            partProgress[i] = event.loaded
+            reportProgress()
+          },
+        })
+      }
+      throw err
+    }
+  }
 
+  // Index partagé : chaque worker récupère la prochaine partie à traiter.
+  // `nextIndex++` est atomique en JS (mono-thread, pas d'await entre lecture
+  // et incrément), donc pas de double-traitement d'une même partie.
+  let nextIndex = 0
+  const worker = async () => {
+    while (nextIndex < partUrls.length) {
+      const i = nextIndex++
+      const response = await putPart(i)
       // Récupérer l'ETag depuis les headers de la réponse S3
       const etag = response.headers.etag || response.headers['etag']
       parts[i] = { PartNumber: i + 1, ETag: etag }
-      partProgress[i] = end - start
+      partProgress[i] = Math.min((i + 1) * chunkSize, totalSize) - i * chunkSize
       reportProgress()
     }
   }

@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import {
   getPresignedUrl, initMultipartUpload, completeMultipartUpload,
-  abortMultipartUpload, uploadToS3Direct, uploadMultipart
+  abortMultipartUpload, refreshMultipartUrls, uploadToS3Direct, uploadMultipart
 } from '../api/client'
 import { formatSize } from '../utils/format'
 
@@ -117,7 +117,13 @@ export default function UploadPanel({ onFileUploaded }) {
         const parts = await uploadMultipart(
           file, part_urls, CHUNK_SIZE,
           (pct) => setProgress(pct),
-          abortControllerRef.current
+          abortControllerRef.current,
+          4,
+          // Rafraîchir les URLs si elles expirent en cours de transfert
+          async () => {
+            const res = await refreshMultipartUrls(s3_key, upload_id, part_urls.length)
+            return res.data.part_urls
+          },
         )
 
         await completeMultipartUpload(s3_key, upload_id, parts)

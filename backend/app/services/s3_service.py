@@ -175,19 +175,7 @@ def initiate_multipart_upload(filename: str, file_size: int) -> dict:
         logger.info(f"Fichier de {file_size} octets → {num_parts} parties de {MULTIPART_CHUNK_SIZE} octets")
 
         # Étape 3 : Générer une URL pré-signée pour chaque partie
-        part_urls = []
-        for part_number in range(1, num_parts + 1):
-            url = client.generate_presigned_url(
-                "upload_part",
-                Params={
-                    "Bucket": bucket,
-                    "Key": s3_key,
-                    "UploadId": upload_id,
-                    "PartNumber": part_number,
-                },
-                ExpiresIn=PRESIGNED_URL_EXPIRY,
-            )
-            part_urls.append(url)
+        part_urls = generate_part_urls(s3_key, upload_id, num_parts)
 
         return {
             "upload_id": upload_id,
@@ -198,6 +186,32 @@ def initiate_multipart_upload(filename: str, file_size: int) -> dict:
     except ClientError as e:
         logger.error(f"Erreur multipart init : {e}")
         raise
+
+
+def generate_part_urls(s3_key: str, upload_id: str, num_parts: int) -> list[str]:
+    """
+    (Re)génère les URLs pré-signées des parties d'un upload multipart existant.
+
+    Utile pour rafraîchir des URLs expirées au cours d'un très gros transfert
+    (au-delà de `PRESIGNED_URL_EXPIRY`), sans réinitialiser l'upload.
+    """
+    client = _get_s3_client()
+    bucket = config_store.s3.bucket_name
+
+    part_urls = []
+    for part_number in range(1, num_parts + 1):
+        url = client.generate_presigned_url(
+            "upload_part",
+            Params={
+                "Bucket": bucket,
+                "Key": s3_key,
+                "UploadId": upload_id,
+                "PartNumber": part_number,
+            },
+            ExpiresIn=PRESIGNED_URL_EXPIRY,
+        )
+        part_urls.append(url)
+    return part_urls
 
 
 def complete_multipart_upload(s3_key: str, upload_id: str, parts: list[dict]) -> dict:

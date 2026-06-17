@@ -114,6 +114,13 @@ class MultipartCompleteRequest(BaseModel):
     )
 
 
+class MultipartRefreshRequest(BaseModel):
+    """Requête pour régénérer les URLs pré-signées d'un upload multipart en cours."""
+    s3_key: str
+    upload_id: str
+    num_parts: int = Field(..., gt=0, description="Nombre total de parties")
+
+
 # ──────────────────────────────────────────────
 #  Tâches de conversion
 # ──────────────────────────────────────────────
