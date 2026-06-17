@@ -18,7 +18,7 @@ import subprocess
 from typing import Optional
 from pathlib import Path
 
-from app.config import config_store, TEMP_DIR
+from app.config import config_store, settings, TEMP_DIR
 from app.models.schemas import TaskStatus, TaskInfo
 from app.services import s3_service, glance_service
 from app.services.s3_service import S3ObjectNotFoundError
@@ -29,6 +29,10 @@ logger = logging.getLogger(__name__)
 #  Registre des tâches en mémoire
 # ──────────────────────────────────────────────
 _tasks: dict[str, TaskInfo] = {}
+
+# Limite le nombre de conversions exécutées simultanément (CPU + disque).
+# Les tâches au-delà du quota restent en état PENDING jusqu'à libération d'un slot.
+_conversion_semaphore = asyncio.Semaphore(settings.max_concurrent_conversions)
 
 
 def get_task(task_id: str) -> Optional[TaskInfo]:
@@ -42,12 +46,18 @@ def get_all_tasks() -> list[TaskInfo]:
 
 
 def _update_task(task_id: str, **kwargs):
-    """Met à jour les champs d'une tâche existante."""
+    """Met à jour les champs d'une tâche existante.
+
+    Les changements de statut sont logués en INFO ; les simples mises à jour
+    de progression en DEBUG, pour éviter d'inonder les logs.
+    """
     if task_id in _tasks:
         task = _tasks[task_id]
+        previous_status = task.status
         for key, value in kwargs.items():
             setattr(task, key, value)
-        logger.info(
+        log = logger.info if task.status != previous_status else logger.debug
+        log(
             f"Tâche {task_id} : status={task.status}, "
             f"progress={task.progress}%, message={task.message}"
         )
@@ -194,9 +204,35 @@ async def run_conversion_pipeline(
     os_type: str = "linux",
 ):
     """
+    Point d'entrée de la conversion (à lancer via asyncio.create_task()).
+
+    Acquiert un slot du sémaphore avant d'exécuter le pipeline : si le quota
+    `MAX_CONCURRENT_CONVERSIONS` est atteint, la tâche reste en PENDING jusqu'à
+    libération d'un slot, ce qui évite de saturer CPU et disque.
+    """
+    async with _conversion_semaphore:
+        await _execute_pipeline(
+            task_id=task_id,
+            s3_key=s3_key,
+            image_name=image_name,
+            min_disk_gb=min_disk_gb,
+            min_ram_mb=min_ram_mb,
+            disk_bus=disk_bus,
+            os_type=os_type,
+        )
+
+
+async def _execute_pipeline(
+    task_id: str,
+    s3_key: str,
+    image_name: str,
+    min_disk_gb: int = 0,
+    min_ram_mb: int = 0,
+    disk_bus: str = "scsi",
+    os_type: str = "linux",
+):
+    """
     Pipeline complet de conversion exécuté en tâche de fond.
-    Cette fonction est conçue pour être appelée via asyncio.create_task()
-    ou BackgroundTasks de FastAPI.
 
     Étapes :
       1. Télécharger le VMDK depuis S3
@@ -236,12 +272,19 @@ async def run_conversion_pipeline(
             message=f"Téléchargement de {filename} depuis Object Storage…",
         )
 
+        # Throttle : ne met à jour la tâche que tous les ≥2 % (ou à la fin)
+        # pour éviter des centaines de mises à jour/logs par téléchargement.
+        last_reported = {"pct": -2}
+
         def download_progress(bytes_transferred, total):
             """Callback de progression du téléchargement."""
-            pct = int((bytes_transferred / total) * 30) + 5  # 5% à 35%
+            pct = min(int((bytes_transferred / total) * 30) + 5, 35)  # 5% à 35%
+            if pct - last_reported["pct"] < 2 and bytes_transferred < total:
+                return
+            last_reported["pct"] = pct
             _update_task(
                 task_id,
-                progress=min(pct, 35),
+                progress=pct,
                 message=f"Téléchargement : {bytes_transferred // (1024*1024)} Mo "
                         f"/ {total // (1024*1024)} Mo",
             )

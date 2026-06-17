@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.config import settings as app_settings
 from app.routers import settings, s3, conversion
 from app.models.schemas import HealthResponse
 
@@ -57,14 +58,8 @@ app = FastAPI(
 # ──────────────────────────────────────────────
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",    # Dev React
-        "http://localhost:5173",    # Dev Vite
-        "http://127.0.0.1:3000",
-        "http://127.0.0.1:5173",
-        "http://frontend:5173",     # Docker Compose
-        "http://frontend:3000",     # Docker Compose
-    ],
+    # Origines configurables via la variable d'environnement CORS_ORIGINS
+    allow_origins=app_settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

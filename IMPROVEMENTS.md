@@ -6,17 +6,22 @@ le **problème observé**, l'**emplacement**, la **proposition** et l'**impact**
 Priorités : **P1** (à traiter en priorité), **P2** (important), **P3** (confort / long terme).
 Les **⚡ quick wins** sont des changements à faible effort et fort rapport bénéfice/coût.
 
+> ✅ **Déjà implémentés** (lot « quick wins ») : restriction du CORS bucket, origines
+> CORS backend via env, parallélisation du multipart, throttling progression/logs,
+> `.env.example` + `pydantic-settings`, sémaphore de concurrence. Détails ci-dessous
+> et synthèse en fin de document.
+
 ---
 
 ## 1. Sécurité 🔒
 
-### P1 — Verrouiller le CORS du bucket Object Storage ⚡
+### P1 — Verrouiller le CORS du bucket Object Storage ⚡ ✅ *implémenté*
 - **Problème** : `configure_bucket_cors()` applique `AllowedOrigins: ["*"]`, ce qui autorise n'importe quel site à uploader via les URLs pré-signées.
 - **Emplacement** : `backend/app/services/s3_service.py` (`configure_bucket_cors`).
-- **Proposition** : restreindre `AllowedOrigins` à l'origine du frontend (variable d'environnement `FRONTEND_ORIGIN`).
+- **Proposition** : restreindre `AllowedOrigins` aux origines du frontend (réutilise la variable d'environnement `CORS_ORIGINS`).
 - **Impact** : réduit la surface d'attaque CSRF/upload.
 
-### P1 — Externaliser les origines CORS du backend ⚡
+### P1 — Externaliser les origines CORS du backend ⚡ ✅ *implémenté*
 - **Problème** : la liste `allow_origins` est codée en dur, et `allow_credentials=True` combiné à des origines larges est risqué.
 - **Emplacement** : `backend/app/main.py`.
 - **Proposition** : lire les origines depuis l'environnement (`CORS_ORIGINS`), valeurs par défaut pour le dev.
@@ -38,7 +43,7 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 
 ## 2. Performance & optimisations ⚡
 
-### P1 — Paralléliser l'upload multipart ⚡
+### P1 — Paralléliser l'upload multipart ⚡ ✅ *implémenté*
 - **Problème** : les parties sont envoyées **séquentiellement**, ce qui sous-exploite la bande passante sur les gros VMDK.
 - **Emplacement** : `frontend/src/api/client.js` (`uploadMultipart`).
 - **Proposition** : envoyer 3–4 parties en parallèle (pool de promesses), agréger la progression par cumul d'octets. Gain typique ×2–×4 sur le temps d'upload.
@@ -56,7 +61,7 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
   - rendre la compression **optionnelle** (compromis taille transférée ↔ temps CPU) ;
   - envisager `-O qcow2` sans `-c` quand le réseau vers Glance n'est pas le goulot.
 
-### P3 — Réduire le bruit de progression / logs
+### P3 — Réduire le bruit de progression / logs ✅ *implémenté*
 - **Problème** : `_update_task` logge en `INFO` à **chaque** callback de download (très fréquent), et met à jour la tâche à chaque chunk.
 - **Emplacement** : `conversion_service.py` (`download_progress` / `_update_task`).
 - **Proposition** : throttler les mises à jour (ex. tous les ≥2 % ou ≥1 s) et passer les logs de progression en `DEBUG`.
@@ -69,7 +74,7 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 
 ## 3. Fiabilité & robustesse 🛡️
 
-### P1 — Limiter le nombre de conversions concurrentes
+### P1 — Limiter le nombre de conversions concurrentes ✅ *implémenté*
 - **Problème** : `asyncio.create_task` lance les pipelines **sans limite** ; N conversions simultanées peuvent saturer CPU et disque (`TEMP_DIR`).
 - **Emplacement** : `backend/app/routers/conversion.py` (`start_conversion`).
 - **Proposition** : `asyncio.Semaphore` (ou file) bornant la concurrence (ex. `MAX_CONCURRENT_CONVERSIONS`), tâches au-delà mises en attente.
@@ -77,7 +82,7 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 ### P2 — Expiration des URLs pré-signées vs gros uploads
 - **Problème** : `PRESIGNED_URL_EXPIRY = 3600` (1 h). Un upload multipart de plusieurs centaines de Go peut dépasser 1 h → les URLs de parties expirent en cours de transfert.
 - **Emplacement** : `backend/app/config.py`, `s3_service.py`.
-- **Proposition** : augmenter l'expiration (ou la rendre configurable) et/ou permettre la **régénération** des URLs de parties expirées.
+- **Proposition** : augmenter l'expiration (ou la rendre configurable) et/ou permettre la **régénération** des URLs de parties expirées. *(Partiellement fait : défaut porté à 24 h et configurable via `PRESIGNED_URL_EXPIRY`.)*
 
 ### P2 — Cycle de vie & nettoyage des tâches en mémoire
 - **Problème** : le registre `_tasks` **croît indéfiniment** (jamais purgé) ; perdu au redémarrage.
@@ -145,7 +150,7 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 ### P2 — Intégration continue
 - **Proposition** : GitHub Actions — lint (`ruff`/`eslint`), `pytest`, `npm run build`, scan d'images. Bloquer la PR si rouge.
 
-### P2 — Fichier `.env.example` et configuration centralisée ⚡
+### P2 — Fichier `.env.example` et configuration centralisée ⚡ ✅ *implémenté*
 - **Problème** : les paramètres (TEMP_DIR, tailles de chunk, expirations, origines CORS, concurrence) sont éparpillés/codés en dur.
 - **Proposition** : `pydantic-settings` (`BaseSettings`) + `.env.example` documenté.
 

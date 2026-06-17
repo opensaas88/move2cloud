@@ -17,7 +17,7 @@ import boto3
 from botocore.config import Config as BotoConfig
 from botocore.exceptions import ClientError
 
-from app.config import config_store, PRESIGNED_URL_EXPIRY, MULTIPART_CHUNK_SIZE
+from app.config import config_store, settings, PRESIGNED_URL_EXPIRY, MULTIPART_CHUNK_SIZE
 from app.models.schemas import S3Credentials
 
 logger = logging.getLogger(__name__)
@@ -320,10 +320,12 @@ def configure_bucket_cors():
     client = _get_s3_client()
     bucket = config_store.s3.bucket_name
 
+    # Restreint aux origines du frontend (configurables via CORS_ORIGINS)
+    # plutôt qu'un wildcard "*", pour limiter la surface d'attaque.
     cors_config = {
         "CORSRules": [
             {
-                "AllowedOrigins": ["*"],
+                "AllowedOrigins": settings.cors_origins,
                 "AllowedMethods": ["GET", "PUT", "POST", "DELETE", "HEAD"],
                 "AllowedHeaders": ["*"],
                 "ExposeHeaders": ["ETag", "x-amz-request-id"],

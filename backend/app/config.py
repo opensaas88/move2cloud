@@ -1,24 +1,76 @@
 """
-Configuration globale — Stockage en mémoire des credentials.
-En production, utiliser un vault (HashiCorp Vault, AWS Secrets Manager, etc.).
-Pour ce POC, on stocke les credentials en mémoire côté serveur.
+Configuration globale — Paramètres applicatifs + stockage des credentials.
+
+Les paramètres (répertoire temporaire, tailles de chunk, expirations, origines
+CORS, concurrence) sont centralisés via pydantic-settings et surchargeables par
+variables d'environnement ou fichier `.env` (cf. `.env.example`).
+
+Les credentials S3/OpenStack restent stockés en mémoire pour ce POC.
+En production, utiliser un vault (HashiCorp Vault, OVH KMS, etc.).
 """
 
 import os
-from typing import Optional
+from typing import Annotated, Optional
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
 from app.models.schemas import S3Credentials, OVHCredentials
 
+
 # ──────────────────────────────────────────────
-#  Répertoire temporaire pour les conversions
+#  Paramètres applicatifs (env / .env)
 # ──────────────────────────────────────────────
-TEMP_DIR = os.environ.get("TEMP_DIR", "/tmp/cloud-migration")
+class Settings(BaseSettings):
+    """Paramètres de l'application, surchargeables par l'environnement."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+    )
+
+    # Répertoire temporaire pour les conversions (VMDK + QCOW2)
+    temp_dir: str = "/tmp/cloud-migration"
+
+    # Taille d'une partie pour le multipart upload (100 Mo)
+    multipart_chunk_size: int = 100 * 1024 * 1024
+
+    # Expiration des URLs pré-signées (24 h : couvre les gros uploads multipart)
+    presigned_url_expiry: int = 24 * 3600
+
+    # Nombre maximum de conversions exécutées en parallèle (CPU/disque)
+    max_concurrent_conversions: int = 2
+
+    # Origines autorisées pour le CORS (backend FastAPI + bucket Object Storage).
+    # NoDecode : on désactive le décodage JSON automatique de pydantic-settings
+    # pour pouvoir fournir une liste CSV (`a,b,c`) via l'environnement.
+    cors_origins: Annotated[list[str], NoDecode] = [
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:5173",
+        "http://frontend:5173",
+        "http://frontend:3000",
+    ]
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _split_csv(cls, value):
+        """Accepte une liste CSV (`a,b,c`) depuis l'environnement."""
+        if isinstance(value, str):
+            return [origin.strip() for origin in value.split(",") if origin.strip()]
+        return value
+
+
+settings = Settings()
+
+# ──────────────────────────────────────────────
+#  Constantes dérivées (rétro-compatibilité des imports)
+# ──────────────────────────────────────────────
+TEMP_DIR = settings.temp_dir
+MULTIPART_CHUNK_SIZE = settings.multipart_chunk_size
+PRESIGNED_URL_EXPIRY = settings.presigned_url_expiry
+
 os.makedirs(TEMP_DIR, exist_ok=True)
-
-# Taille maximale d'une partie pour le multipart upload (100 Mo)
-MULTIPART_CHUNK_SIZE = 100 * 1024 * 1024  # 100 Mo
-
-# Expiration des URLs pré-signées (1 heure)
-PRESIGNED_URL_EXPIRY = 3600
 
 
 class ConfigStore:
