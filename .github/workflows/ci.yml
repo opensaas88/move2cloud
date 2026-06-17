@@ -60,12 +60,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Installer Trivy
+        run: |
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
+            | sh -s -- -b /usr/local/bin
+
       - name: Trivy — scan du système de fichiers
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: fs
-          scan-ref: .
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          # Non bloquant : rapport informatif (les dépendances sont déjà épinglées).
-          exit-code: "0"
+        # Non bloquant : rapport informatif (les dépendances sont déjà épinglées).
+        run: |
+          trivy fs --scanners vuln --severity HIGH,CRITICAL \
+            --ignore-unfixed --exit-code 0 --no-progress .
