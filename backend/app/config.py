@@ -15,7 +15,7 @@ from typing import Annotated, Optional
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from app.models.schemas import S3Credentials, OVHCredentials
+from app.models.schemas import OVHCredentials, S3Credentials
 
 
 # ──────────────────────────────────────────────

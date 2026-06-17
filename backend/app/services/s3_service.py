@@ -11,17 +11,21 @@ Endpoints OVHcloud S3 :
   - https://s3.rbx.io.cloud.ovh.net  (Roubaix)
 """
 
-import math
 import logging
+import math
+
 import boto3
 from botocore.config import Config as BotoConfig
-from botocore.exceptions import ClientError, EndpointConnectionError, ConnectionClosedError
+from botocore.exceptions import ClientError, ConnectionClosedError, EndpointConnectionError
 from tenacity import (
-    retry, stop_after_attempt, wait_exponential, retry_if_exception_type,
     before_sleep_log,
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
 )
 
-from app.config import config_store, settings, PRESIGNED_URL_EXPIRY, MULTIPART_CHUNK_SIZE
+from app.config import MULTIPART_CHUNK_SIZE, PRESIGNED_URL_EXPIRY, config_store, settings
 from app.models.schemas import S3Credentials
 
 logger = logging.getLogger(__name__)
@@ -358,7 +362,7 @@ def cleanup_orphan_multipart_uploads(older_than_hours: int = 24) -> dict:
     Returns:
         dict avec le nombre d'uploads inspectés et annulés.
     """
-    from datetime import datetime, timezone, timedelta
+    from datetime import datetime, timedelta, timezone
 
     client = _get_s3_client()
     bucket = config_store.s3.bucket_name

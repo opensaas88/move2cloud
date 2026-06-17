@@ -9,19 +9,19 @@ Ce service gère son propre état via un dictionnaire de tâches en mémoire.
 En production, utiliser Redis ou une base de données pour persister l'état.
 """
 
-import os
-import uuid
-import shutil
 import asyncio
 import logging
+import os
+import shutil
 import subprocess
-from typing import Optional
-from pathlib import Path
+import uuid
 from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
 
-from app.config import config_store, settings, TEMP_DIR
-from app.models.schemas import TaskStatus, TaskInfo
-from app.services import s3_service, glance_service
+from app.config import TEMP_DIR, settings
+from app.models.schemas import TaskInfo, TaskStatus
+from app.services import glance_service, s3_service
 from app.services.s3_service import S3ObjectNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -145,11 +145,11 @@ def _check_disk_space(required_bytes: int, path: str = TEMP_DIR) -> bool:
     return True
 
 
-def _run_qemu_convert(vmdk_path: str, qcow2_path: str) -> bool:
+def _build_qemu_cmd(vmdk_path: str, qcow2_path: str) -> list[str]:
     """
-    Convertit un VMDK en QCOW2 via qemu-img.
+    Construit la commande `qemu-img convert` selon la configuration.
 
-    Les options sont configurables (cf. settings) :
+    Options (cf. settings) :
       - compression zlib (`-c`) : réduit la taille transférée au prix de CPU ;
       - coroutines parallèles (`-m`) : accélère la conversion ;
       - écritures out-of-order (`-W`) : gain de perf, mais incompatible avec la
@@ -165,6 +165,12 @@ def _run_qemu_convert(vmdk_path: str, qcow2_path: str) -> bool:
         cmd.append("-W")  # Out-of-order writes (incompatible avec -c)
 
     cmd += ["-p", vmdk_path, qcow2_path]  # -p : progression
+    return cmd
+
+
+def _run_qemu_convert(vmdk_path: str, qcow2_path: str) -> bool:
+    """Convertit un VMDK en QCOW2 via qemu-img (voir `_build_qemu_cmd`)."""
+    cmd = _build_qemu_cmd(vmdk_path, qcow2_path)
 
     logger.info(f"Exécution : {' '.join(cmd)}")
 

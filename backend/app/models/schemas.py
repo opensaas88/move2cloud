@@ -4,10 +4,11 @@ Tous les modèles utilisés par l'API sont définis ici pour centraliser
 la logique de validation et la documentation OpenAPI.
 """
 
-from pydantic import BaseModel, Field
-from typing import Optional
-from enum import Enum
 from datetime import datetime, timezone
+from enum import Enum
+from typing import Optional
+
+from pydantic import BaseModel, Field
 
 
 def _utc_now_iso() -> str:

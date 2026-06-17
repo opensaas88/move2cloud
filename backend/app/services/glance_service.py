@@ -10,14 +10,18 @@ Propriétés critiques pour OVH :
   - container_format: bare   → Pas de conteneur supplémentaire
 """
 
-import os
 import logging
-import requests
+import os
+
 import openstack
+import requests
 from openstack.exceptions import SDKException
 from tenacity import (
-    retry, stop_after_attempt, wait_exponential, retry_if_exception_type,
     before_sleep_log,
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
 )
 
 from app.config import config_store

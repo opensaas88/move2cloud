@@ -6,11 +6,12 @@ sans bloquer l'API (pas de timeout HTTP).
 
 import asyncio
 import logging
+
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
 from app.config import config_store
-from app.models.schemas import ConversionRequest, TaskInfo, FlavorInfo
+from app.models.schemas import ConversionRequest, FlavorInfo, TaskInfo
 from app.services import conversion_service, glance_service
 
 logger = logging.getLogger(__name__)

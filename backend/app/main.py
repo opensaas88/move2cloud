@@ -6,16 +6,17 @@ Lancement :
     uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 """
 
-import shutil
 import logging
+import shutil
 from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.config import settings as app_settings
-from app.routers import settings, s3, conversion
 from app.models.schemas import HealthResponse
+from app.routers import conversion, s3, settings
 
 # ──────────────────────────────────────────────
 #  Configuration du logging

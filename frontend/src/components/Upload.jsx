@@ -19,19 +19,12 @@ import {
   getPresignedUrl, initMultipartUpload, completeMultipartUpload,
   abortMultipartUpload, uploadToS3Direct, uploadMultipart
 } from '../api/client'
+import { formatSize } from '../utils/format'
 
 // Seuil pour basculer en multipart (5 Go)
 const MULTIPART_THRESHOLD = 5 * 1024 * 1024 * 1024
 // Taille d'une partie multipart (100 Mo)
 const CHUNK_SIZE = 100 * 1024 * 1024
-
-/** Formater une taille en octets en unité lisible */
-function formatSize(bytes) {
-  if (bytes === 0) return '0 o'
-  const units = ['o', 'Ko', 'Mo', 'Go', 'To']
-  const i = Math.floor(Math.log(bytes) / Math.log(1024))
-  return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`
-}
 
 export default function UploadPanel({ onFileUploaded }) {
   // ── État ───────────────────────────────────

@@ -13,7 +13,19 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 > ✅ **Déjà implémentés — lot « P2 »** : cache des clients boto3/OpenStack,
 > `qemu-img` (parallélisme `-m/-W` + compression configurable), healthcheck enrichi
 > (qemu-img + espace disque), cycle de vie des tâches (`created_at`/`updated_at` +
-> éviction TTL). Détails ci-dessous (items marqués ✅).
+> éviction TTL).
+>
+> ✅ **Déjà implémentés — lot « complet »** : authentification optionnelle par jeton,
+> validation serveur de la taille d'upload, retries `tenacity`, nettoyage des
+> multipart orphelins, métriques Prometheus, backend Docker non-root, suivi temps
+> réel **SSE**, persistance locale de la config non sensible, annulation d'upload
+> serveur, **tests** (pytest + vitest), **CI** GitHub Actions, lockfile, pre-commit.
+> Détails ci-dessous (items marqués ✅).
+>
+> ⏳ **Reportés (ré-architecture, hors périmètre d'une itération sûre)** :
+> file de tâches distribuée **Celery/Redis** + persistance (P1, §4) — remplacerait
+> le modèle in-memory actuel qui fonctionne ; **conversion en streaming** sans
+> matérialisation (P3, §2) ; **internationalisation** complète de l'UI (P3, §5).
 
 ---
 
@@ -35,11 +47,11 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 - **Emplacement** : `backend/app/config.py`.
 - **Proposition** : à terme, secret manager (HashiCorp Vault / OVH KMS) ; a minima, scoper la config par session/token et ne jamais logger d'éléments sensibles.
 
-### P2 — Authentification de l'application
+### P2 — Authentification de l'application ✅ *implémenté*
 - **Problème** : aucune authentification ; toute personne accédant à l'URL peut piloter des migrations.
 - **Proposition** : OAuth2/OIDC (ex. Keycloak) ou au minimum un token d'API + reverse-proxy authentifié.
 
-### P3 — Validation serveur du contenu uploadé
+### P3 — Validation serveur du contenu uploadé ✅ *implémenté*
 - **Problème** : seul le suffixe `.vmdk` est vérifié côté navigateur.
 - **Proposition** : vérifier le format réel via `qemu-img info` avant conversion (déjà partiellement fait) et borner la taille acceptée.
 
@@ -93,16 +105,16 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 - **Emplacement** : `conversion_service.py` (`_tasks`).
 - **Proposition** : TTL/éviction des tâches terminées, et persistance (cf. §4). Ajouter un champ `created_at`/`updated_at` pour le tri et l'expiration.
 
-### P3 — Simplifier la capture d'exceptions
+### P3 — Simplifier la capture d'exceptions ✅ *implémenté*
 - **Problème** : `except (SDKException, RuntimeError, Exception)` est redondant (`Exception` couvre déjà tout).
 - **Emplacement** : `glance_service.py` (`upload_to_glance`).
 - **Proposition** : capturer `Exception` une fois, ou distinguer explicitement les cas à traiter différemment.
 
-### P3 — Retries avec backoff sur erreurs transitoires
+### P3 — Retries avec backoff sur erreurs transitoires ✅ *implémenté*
 - **Problème** : pas de retry sur erreurs réseau S3/Glance ponctuelles.
 - **Proposition** : retry exponentiel borné (ex. `tenacity`) autour des appels boto3/REST Glance.
 
-### P3 — Nettoyer les uploads multipart orphelins
+### P3 — Nettoyer les uploads multipart orphelins ✅ *implémenté*
 - **Problème** : un upload multipart abandonné laisse des parties facturées dans le bucket.
 - **Proposition** : exposer/programmer un nettoyage des `list_multipart_uploads` anciens, ou configurer une lifecycle policy.
 
@@ -114,28 +126,28 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 - **Problème** : état en mémoire + `asyncio.create_task` ne survivent pas au redémarrage et ne scalent pas horizontalement.
 - **Proposition** : **Celery + Redis** (ou RQ) pour la file, **PostgreSQL/Redis** pour l'état des tâches. Permet plusieurs workers et la reprise.
 
-### P2 — Observabilité
+### P2 — Observabilité ✅ *partiel (métriques Prometheus ; logs JSON à venir)*
 - **Proposition** : métriques Prometheus (durée des étapes, débit, taux d'échec), traces, et logs structurés (JSON) ; dashboard Grafana.
 
 ### P2 — Healthcheck enrichi ✅ *implémenté*
 - **Problème** : `/health` ne vérifie que la vivacité de l'API.
 - **Proposition** : vérifier la présence de `qemu-img` et l'espace disque de `TEMP_DIR` (readiness probe).
 
-### P3 — Conteneurs durcis
+### P3 — Conteneurs durcis ✅ *partiel (backend non-root ; pin/Trivy à venir)*
 - **Proposition** : exécuter le backend en **utilisateur non-root**, build frontend déjà multi-stage (OK), pinner les versions de base images, scan de vulnérabilités (Trivy).
 
 ---
 
 ## 5. UX / Frontend 🎨
 
-### P2 — Suivi temps réel sans polling
+### P2 — Suivi temps réel sans polling ✅ *implémenté*
 - **Problème** : `TaskMonitor` interroge `/tasks/{id}` toutes les 2 s.
 - **Proposition** : **Server-Sent Events** (ou WebSocket) pour pousser l'avancement → moins de requêtes, UI plus réactive.
 
-### P3 — Reprise/annulation d'upload
+### P3 — Reprise/annulation d'upload ✅ *partiel (annulation serveur ; reprise à venir)*
 - **Proposition** : conserver l'`upload_id` multipart pour reprendre après coupure ; bouton d'annulation câblé sur `abortMultipartUpload`.
 
-### P3 — Persistance légère côté client
+### P3 — Persistance légère côté client ✅ *implémenté*
 - **Proposition** : mémoriser la dernière configuration non sensible (région, endpoint, bucket) dans `localStorage` pour éviter la re-saisie.
 
 ### P3 — Internationalisation
@@ -145,23 +157,23 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 
 ## 6. Qualité & DevOps ✅
 
-### P1 — Tests automatisés
+### P1 — Tests automatisés ✅ *implémenté*
 - **Problème** : aucun test.
 - **Proposition** :
   - **Backend** : `pytest` + `moto` (mock S3) et mocks openstacksdk ; tests unitaires des services et d'intégration des routers (`TestClient`).
   - **Frontend** : `vitest` + Testing Library sur les composants clés (stepper, upload, parsing d'erreurs).
 
-### P2 — Intégration continue
+### P2 — Intégration continue ✅ *implémenté*
 - **Proposition** : GitHub Actions — lint (`ruff`/`eslint`), `pytest`, `npm run build`, scan d'images. Bloquer la PR si rouge.
 
 ### P2 — Fichier `.env.example` et configuration centralisée ⚡ ✅ *implémenté*
 - **Problème** : les paramètres (TEMP_DIR, tailles de chunk, expirations, origines CORS, concurrence) sont éparpillés/codés en dur.
 - **Proposition** : `pydantic-settings` (`BaseSettings`) + `.env.example` documenté.
 
-### P3 — Lockfile & reproductibilité
+### P3 — Lockfile & reproductibilité ✅ *implémenté*
 - **Proposition** : committer `frontend/package-lock.json` et **épingler** les versions Python (déjà fait dans `requirements.txt`) pour des builds reproductibles.
 
-### P3 — Pré-commit
+### P3 — Pré-commit ✅ *implémenté*
 - **Proposition** : hooks `pre-commit` (ruff, black/prettier, end-of-file-fixer) pour homogénéiser le style.
 
 ---

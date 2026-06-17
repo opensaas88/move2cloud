@@ -14,14 +14,15 @@ Endpoints OVHcloud S3-compatible :
 """
 
 import logging
+
 from fastapi import APIRouter, HTTPException
 
-from app.config import config_store, settings, MULTIPART_CHUNK_SIZE
+from app.config import MULTIPART_CHUNK_SIZE, config_store, settings
 from app.models.schemas import (
+    MultipartCompleteRequest,
+    MultipartInitResponse,
     PresignedURLRequest,
     PresignedURLResponse,
-    MultipartInitResponse,
-    MultipartCompleteRequest,
 )
 from app.services import s3_service
 
