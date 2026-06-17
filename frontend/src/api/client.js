@@ -89,9 +89,13 @@ export const startConversion = (s3Key, imageName, minDiskGb = 0, minRamMb = 0, d
     os_type: osType,
   })
 
-/** Récupérer le statut d'une tâche */
+/** Récupérer le statut d'une tâche (polling de secours) */
 export const getTaskStatus = (taskId) =>
   api.get(`/conversion/tasks/${taskId}`)
+
+/** URL du flux SSE d'avancement d'une tâche (pour EventSource) */
+export const taskEventsUrl = (taskId) =>
+  `${API_BASE}/conversion/tasks/${taskId}/events`
 
 /** Lister toutes les tâches */
 export const listTasks = () =>

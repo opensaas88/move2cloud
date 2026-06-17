@@ -20,6 +20,23 @@ const OVH_S3_REGIONS = {
   rbx: { label: 'Roubaix (RBX)',    endpoint: 'https://s3.rbx.io.cloud.ovh.net' },
 }
 
+// Persistance locale de la configuration NON SENSIBLE uniquement.
+// On ne stocke JAMAIS les secrets (access_key, secret_key, password).
+const STORAGE_KEY = 'cmt.config.v1'
+const S3_PERSIST_FIELDS = ['region', 'bucket_name', 'endpoint_url']
+const OVH_PERSIST_FIELDS = ['auth_url', 'project_id', 'username', 'region', 'user_domain_name']
+
+const pick = (obj, fields) =>
+  fields.reduce((acc, k) => (obj[k] !== undefined ? { ...acc, [k]: obj[k] } : acc), {})
+
+function loadPersisted() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}
+  } catch {
+    return {}
+  }
+}
+
 // ── Champ de formulaire réutilisable ────────
 function Field({ label, name, value, onChange, type = 'text', placeholder, mono = false }) {
   return (
@@ -46,16 +63,29 @@ function StatusBadge({ status }) {
 }
 
 export default function Settings({ onConfigured }) {
-  // ── État des formulaires ──────────────────
+  // ── État des formulaires (pré-rempli depuis localStorage, hors secrets) ──
+  const persisted = loadPersisted()
   const [s3, setS3] = useState({
     access_key: '', secret_key: '', region: 'gra', bucket_name: '',
-    endpoint_url: 'https://s3.gra.io.cloud.ovh.net'
+    endpoint_url: 'https://s3.gra.io.cloud.ovh.net',
+    ...(persisted.s3 || {}),
   })
   const [ovh, setOvh] = useState({
     auth_url: 'https://auth.cloud.ovh.net/v3',
     project_id: '', username: '', password: '',
-    region: 'GRA11', user_domain_name: 'Default'
+    region: 'GRA11', user_domain_name: 'Default',
+    ...(persisted.ovh || {}),
   })
+
+  // Persister la configuration non sensible à chaque modification
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        s3: pick(s3, S3_PERSIST_FIELDS),
+        ovh: pick(ovh, OVH_PERSIST_FIELDS),
+      }))
+    } catch { /* quota/private mode : ignorer */ }
+  }, [s3, ovh])
 
   // ── État de l'UI ──────────────────────────
   const [s3Status, setS3Status] = useState(null) // null | 'loading' | 'ok' | 'error'

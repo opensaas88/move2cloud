@@ -1,9 +1,10 @@
 /**
  * TaskMonitor — Suivi en temps réel des tâches de conversion.
  *
- * Utilise un polling toutes les 2 secondes pour récupérer l'état
- * des tâches depuis le backend. Affiche une barre de progression
- * avec les étapes du pipeline (Download → Convert → Upload Glance).
+ * Reçoit l'avancement en temps réel via Server-Sent Events (EventSource).
+ * Bascule automatiquement sur un polling de secours (toutes les 2,5 s) si
+ * le flux SSE échoue. Affiche une barre de progression avec les étapes du
+ * pipeline (Download → Convert → Upload Glance).
  */
 
 import { useState, useEffect, useRef } from 'react'
@@ -12,7 +13,9 @@ import {
   Download, Cog, CloudUpload, Loader2, ArrowRight, Sparkles,
   AlertTriangle, Monitor
 } from 'lucide-react'
-import { startConversion, getTaskStatus, listS3Objects, listFlavors } from '../api/client'
+import { startConversion, getTaskStatus, taskEventsUrl, listS3Objects, listFlavors } from '../api/client'
+
+const TERMINAL = ['completed', 'failed']
 
 // Mapping des statuts vers les étapes visuelles
 const STEPS = [
@@ -45,7 +48,8 @@ export default function TaskMonitor({ uploadedFile }) {
   const [flavorsLoading, setFlavorsLoading] = useState(false)
   const [launching, setLaunching] = useState(false)
   const [tasks, setTasks] = useState([]) // Liste des tâches actives
-  const pollingRef = useRef(null)
+  const eventSourcesRef = useRef({})     // task_id → EventSource (SSE)
+  const pollTimersRef = useRef({})       // task_id → interval (polling de secours)
 
   // Pré-remplir avec le fichier uploadé
   useEffect(() => {
@@ -62,44 +66,67 @@ export default function TaskMonitor({ uploadedFile }) {
     loadFlavors()
   }, [])
 
-  // Polling des tâches actives
+  // Fermer tous les flux/timers au démontage du composant
   useEffect(() => {
-    const activeTasks = tasks.filter(t =>
-      !['completed', 'failed'].includes(t.status)
-    )
-
-    if (activeTasks.length > 0 && !pollingRef.current) {
-      pollingRef.current = setInterval(async () => {
-        const updatedTasks = await Promise.all(
-          tasks.map(async (task) => {
-            if (['completed', 'failed'].includes(task.status)) return task
-            try {
-              const res = await getTaskStatus(task.task_id)
-              return res.data
-            } catch {
-              return task
-            }
-          })
-        )
-        setTasks(updatedTasks)
-
-        const stillActive = updatedTasks.some(t =>
-          !['completed', 'failed'].includes(t.status)
-        )
-        if (!stillActive && pollingRef.current) {
-          clearInterval(pollingRef.current)
-          pollingRef.current = null
-        }
-      }, 2000)
-    }
-
     return () => {
-      if (pollingRef.current) {
-        clearInterval(pollingRef.current)
-        pollingRef.current = null
-      }
+      Object.values(eventSourcesRef.current).forEach(es => es.close())
+      Object.values(pollTimersRef.current).forEach(id => clearInterval(id))
+      eventSourcesRef.current = {}
+      pollTimersRef.current = {}
     }
-  }, [tasks])
+  }, [])
+
+  // Mettre à jour une tâche dans la liste
+  const upsertTask = (data) =>
+    setTasks(prev => prev.map(t => (t.task_id === data.task_id ? data : t)))
+
+  // Arrêter le suivi (SSE + polling) d'une tâche
+  const stopTracking = (taskId) => {
+    const es = eventSourcesRef.current[taskId]
+    if (es) { es.close(); delete eventSourcesRef.current[taskId] }
+    const timer = pollTimersRef.current[taskId]
+    if (timer) { clearInterval(timer); delete pollTimersRef.current[taskId] }
+  }
+
+  // Polling de secours si le flux SSE échoue (proxy, réseau…)
+  const startPollingFallback = (taskId) => {
+    if (pollTimersRef.current[taskId]) return
+    pollTimersRef.current[taskId] = setInterval(async () => {
+      try {
+        const res = await getTaskStatus(taskId)
+        upsertTask(res.data)
+        if (TERMINAL.includes(res.data.status)) stopTracking(taskId)
+      } catch { /* tâche éventuellement évincée : on laisse le timer suivant gérer */ }
+    }, 2500)
+  }
+
+  // S'abonner à l'avancement d'une tâche via Server-Sent Events
+  const subscribeTask = (taskId) => {
+    if (eventSourcesRef.current[taskId] || pollTimersRef.current[taskId]) return
+    if (typeof EventSource === 'undefined') {
+      startPollingFallback(taskId)
+      return
+    }
+    try {
+      const es = new EventSource(taskEventsUrl(taskId))
+      es.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data)
+          upsertTask(data)
+          if (TERMINAL.includes(data.status)) stopTracking(taskId)
+        } catch { /* ignorer les lignes non-JSON (keep-alive) */ }
+      }
+      es.onerror = () => {
+        // SSE indisponible → bascule en polling de secours
+        es.close()
+        delete eventSourcesRef.current[taskId]
+        startPollingFallback(taskId)
+      }
+      eventSourcesRef.current[taskId] = es
+    } catch {
+      startPollingFallback(taskId)
+    }
+  }
 
   const loadS3Objects = async () => {
     try {
@@ -141,6 +168,8 @@ export default function TaskMonitor({ uploadedFile }) {
     try {
       const res = await startConversion(selectedKey, imageName, minDiskGb, minRamMb, diskBus, osType)
       setTasks(prev => [res.data, ...prev])
+      // Suivre l'avancement en temps réel (SSE, fallback polling)
+      subscribeTask(res.data.task_id)
     } catch (err) {
       console.error('Erreur lancement conversion :', err)
     } finally {
