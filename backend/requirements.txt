@@ -22,6 +22,9 @@ python-multipart==0.0.19
 httpx==0.28.1
 requests>=2.31.0
 
+# Authentification : cookies de session signés (Starlette SessionMiddleware)
+itsdangerous==2.2.0
+
 # Robustesse : retries avec backoff exponentiel
 tenacity==9.0.0
 

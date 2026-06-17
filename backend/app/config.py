@@ -51,6 +51,20 @@ class Settings(BaseSettings):
     # un en-tête `X-API-Token` (ou `?token=`). Vide = authentification désactivée.
     api_token: str = ""
 
+    # ── Authentification GitHub (OAuth2 Authorization Code) ──
+    # Renseigner client id + secret active la page de connexion GitHub et
+    # protège les routes /api/* (hors /api/auth/*). Vide = OAuth désactivé.
+    github_client_id: str = ""
+    github_client_secret: str = ""
+    # URL de callback enregistrée sur l'app GitHub. Si vide, dérivée de la requête.
+    github_redirect_uri: str = ""
+    # Liste blanche optionnelle de logins GitHub autorisés (CSV). Vide = tout compte.
+    github_allowed_logins: Annotated[list[str], NoDecode] = []
+    # Clé de signature des cookies de session. À DÉFINIR en production.
+    session_secret: str = "dev-only-change-me-please-32chars-min"
+    # URL de redirection du frontend après connexion réussie.
+    frontend_url: str = "/"
+
     # Taille maximale acceptée pour un upload VMDK (Go) — validation serveur.
     max_upload_size_gb: int = 500
 
@@ -77,13 +91,18 @@ class Settings(BaseSettings):
         "http://frontend:3000",
     ]
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "github_allowed_logins", mode="before")
     @classmethod
     def _split_csv(cls, value):
         """Accepte une liste CSV (`a,b,c`) depuis l'environnement."""
         if isinstance(value, str):
-            return [origin.strip() for origin in value.split(",") if origin.strip()]
+            return [item.strip() for item in value.split(",") if item.strip()]
         return value
+
+    @property
+    def github_oauth_enabled(self) -> bool:
+        """Vrai si l'authentification GitHub est configurée."""
+        return bool(self.github_client_id and self.github_client_secret)
 
 
 settings = Settings()

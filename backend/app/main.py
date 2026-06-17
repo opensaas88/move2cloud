@@ -13,11 +13,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import settings as app_settings
 from app.logging_config import setup_logging
 from app.models.schemas import HealthResponse
-from app.routers import conversion, s3, settings
+from app.routers import auth, conversion, s3, settings
 
 # ──────────────────────────────────────────────
 #  Configuration du logging (texte ou JSON structuré)
@@ -67,22 +68,58 @@ app.add_middleware(
 )
 
 # ──────────────────────────────────────────────
-#  Authentification optionnelle par jeton d'API
+#  Authentification (jeton d'API et/ou session GitHub)
 # ──────────────────────────────────────────────
-# Si API_TOKEN est défini, toute requête /api/* doit fournir le jeton via
-# l'en-tête `X-API-Token` ou le paramètre `?token=` (pour les EventSource SSE,
-# qui ne peuvent pas envoyer d'en-tête personnalisé). Vide = désactivé (dev).
+# Les routes /api/auth/* (login, callback, me, config) restent toujours
+# accessibles ; les autres /api/* sont protégées si une auth est configurée.
+_PUBLIC_API_PREFIX = "/api/auth/"
+
+
 @app.middleware("http")
-async def api_token_guard(request: Request, call_next):
+async def auth_guard(request: Request, call_next):
+    path = request.url.path
+
+    # Hors API, préflight CORS, ou routes d'auth : laisser passer.
+    if (
+        request.method == "OPTIONS"
+        or not path.startswith("/api/")
+        or path.startswith(_PUBLIC_API_PREFIX)
+    ):
+        return await call_next(request)
+
     token = app_settings.api_token
-    if token and request.url.path.startswith("/api/"):
+    oauth = app_settings.github_oauth_enabled
+
+    # 1) Jeton d'API (accès programmatique / CLI) — en-tête ou ?token=
+    if token:
         provided = request.headers.get("X-API-Token") or request.query_params.get("token")
-        if provided != token:
-            return JSONResponse(
-                status_code=401,
-                content={"detail": "Jeton d'API manquant ou invalide."},
-            )
+        if provided == token:
+            return await call_next(request)
+
+    # 2) Session GitHub (navigateur)
+    if oauth and request.session.get("user"):
+        return await call_next(request)
+
+    # 3) Refus si une auth est exigée
+    if token or oauth:
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Authentification requise."},
+        )
+
+    # 4) Aucune auth configurée → ouvert (dev)
     return await call_next(request)
+
+
+# Cookies de session signés (utilisés par l'OAuth GitHub). Ajouté après le
+# guard pour être plus externe dans la pile → `request.session` est disponible.
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=app_settings.session_secret,
+    session_cookie="cmt_session",
+    same_site="lax",
+    https_only=False,
+)
 
 
 # ──────────────────────────────────────────────
@@ -101,6 +138,7 @@ if app_settings.enable_metrics:
 # ──────────────────────────────────────────────
 #  Montage des routers
 # ──────────────────────────────────────────────
+app.include_router(auth.router)
 app.include_router(settings.router)
 app.include_router(s3.router)
 app.include_router(conversion.router)
