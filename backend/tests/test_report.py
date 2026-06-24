@@ -1,0 +1,65 @@
+"""Tests du rapport de migration (HTML) et des métadonnées de tâche."""
+
+import app.services.conversion_service as cs
+from app.models.schemas import TaskStatus
+from app.services import report_service
+
+
+def _make_completed_task():
+    task = cs.create_conversion_task(
+        s3_key="vmdk-uploads/srv01.vmdk", image_name="srv01-migrated",
+        min_disk_gb=50, min_ram_mb=4096, disk_bus="scsi", os_type="linux",
+    )
+    task.status = TaskStatus.COMPLETED
+    task.glance_image_id = "img-12345"
+    task.source_size_bytes = 12 * 1024**3
+    task.qcow2_size_bytes = 7 * 1024**3
+    task.region = "gra"
+    return task
+
+
+def test_render_html_contains_key_facts():
+    task = _make_completed_task()
+    html = report_service.render_html(task)
+    cs._tasks.pop(task.task_id, None)
+    assert "Rapport de migration" in html
+    assert "Souveraineté" in html
+    assert "img-12345" in html
+    assert "Gravelines" in html
+    assert "France" in html
+
+
+def test_report_endpoint_ok(client):
+    task = _make_completed_task()
+    try:
+        res = client.get(f"/api/conversion/tasks/{task.task_id}/report")
+        assert res.status_code == 200
+        assert res.headers["content-type"].startswith("text/html")
+        assert "srv01-migrated" in res.text
+    finally:
+        cs._tasks.pop(task.task_id, None)
+
+
+def test_report_download_sets_disposition(client):
+    task = _make_completed_task()
+    try:
+        res = client.get(f"/api/conversion/tasks/{task.task_id}/report?download=1")
+        assert res.status_code == 200
+        assert "attachment" in res.headers.get("content-disposition", "")
+    finally:
+        cs._tasks.pop(task.task_id, None)
+
+
+def test_report_unknown_task_404(client):
+    assert client.get("/api/conversion/tasks/nope/report").status_code == 404
+
+
+def test_create_task_stores_metadata():
+    task = cs.create_conversion_task(
+        s3_key="k.vmdk", image_name="img", min_disk_gb=20,
+        min_ram_mb=2048, disk_bus="ide", os_type="windows",
+    )
+    cs._tasks.pop(task.task_id, None)
+    assert task.min_disk_gb == 20
+    assert task.disk_bus == "ide"
+    assert task.os_type == "windows"

@@ -154,6 +154,14 @@ class TaskInfo(BaseModel):
     error: Optional[str] = None
     created_at: str = Field(default_factory=_utc_now_iso, description="Date de création (ISO UTC)")
     updated_at: str = Field(default_factory=_utc_now_iso, description="Dernière mise à jour (ISO UTC)")
+    # Métadonnées de migration (pour le rapport et le dimensionnement)
+    region: Optional[str] = Field(default=None, description="Région OVH de destination")
+    source_size_bytes: Optional[int] = Field(default=None, description="Taille du VMDK source")
+    qcow2_size_bytes: Optional[int] = Field(default=None, description="Taille du QCOW2 généré")
+    min_disk_gb: Optional[int] = None
+    min_ram_mb: Optional[int] = None
+    disk_bus: Optional[str] = None
+    os_type: Optional[str] = None
 
 
 class FlavorInfo(BaseModel):

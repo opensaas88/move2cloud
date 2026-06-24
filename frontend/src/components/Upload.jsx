@@ -19,7 +19,7 @@ import {
   getPresignedUrl, initMultipartUpload, completeMultipartUpload,
   abortMultipartUpload, refreshMultipartUrls, uploadToS3Direct, uploadMultipart
 } from '../api/client'
-import { formatSize } from '../utils/format'
+import { formatSize, formatSpeed, formatDuration } from '../utils/format'
 
 // Seuil pour basculer en multipart (5 Go)
 const MULTIPART_THRESHOLD = 5 * 1024 * 1024 * 1024
@@ -35,11 +35,27 @@ export default function UploadPanel({ onFileUploaded }) {
   const [error, setError] = useState('')
   const [s3Key, setS3Key] = useState('')
   const [dragOver, setDragOver] = useState(false)
+  const [speed, setSpeed] = useState(0)   // octets/seconde
+  const [eta, setEta] = useState(null)     // secondes restantes
 
   const fileInputRef = useRef(null)
   const abortControllerRef = useRef(null)
   // Référence du multipart en cours (pour pouvoir l'annuler côté serveur)
   const multipartRef = useRef(null)
+  // Suivi du débit (instant de départ pour calculer vitesse + ETA)
+  const startTimeRef = useRef(0)
+
+  // Met à jour la progression + estime le débit et le temps restant
+  const updateProgress = (pct) => {
+    setProgress(pct)
+    if (!file || !startTimeRef.current) return
+    const elapsed = (Date.now() - startTimeRef.current) / 1000
+    if (elapsed <= 0) return
+    const sent = (pct / 100) * file.size
+    const bps = sent / elapsed
+    setSpeed(bps)
+    setEta(bps > 0 ? (file.size - sent) / bps : null)
+  }
 
   // ── Gestion du drag & drop ────────────────
   const handleDragOver = useCallback((e) => {
@@ -99,7 +115,10 @@ export default function UploadPanel({ onFileUploaded }) {
     setUploading(true)
     setStatus('uploading')
     setProgress(0)
+    setSpeed(0)
+    setEta(null)
     setError('')
+    startTimeRef.current = Date.now()
     abortControllerRef.current = new AbortController()
 
     try {
@@ -116,7 +135,7 @@ export default function UploadPanel({ onFileUploaded }) {
 
         const parts = await uploadMultipart(
           file, part_urls, CHUNK_SIZE,
-          (pct) => setProgress(pct),
+          (pct) => updateProgress(pct),
           abortControllerRef.current,
           4,
           // Rafraîchir les URLs si elles expirent en cours de transfert
@@ -136,7 +155,7 @@ export default function UploadPanel({ onFileUploaded }) {
 
         await uploadToS3Direct(
           upload_url, file,
-          (pct) => setProgress(pct),
+          (pct) => updateProgress(pct),
           abortControllerRef.current
         )
         resultKey = s3_key
@@ -278,6 +297,13 @@ export default function UploadPanel({ onFileUploaded }) {
               style={{ width: `${progress}%` }}
             />
           </div>
+          {/* Débit + temps restant estimé */}
+          {status === 'uploading' && speed > 0 && (
+            <div className="flex items-center justify-between text-[11px] text-gray-400">
+              <span>{formatSpeed(speed)}</span>
+              <span>~{formatDuration(eta)} restant</span>
+            </div>
+          )}
         </div>
       )}
 

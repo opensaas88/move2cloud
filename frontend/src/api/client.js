@@ -125,6 +125,10 @@ export const getTaskStatus = (taskId) =>
 export const taskEventsUrl = (taskId) =>
   `${API_BASE}/conversion/tasks/${taskId}/events`
 
+/** URL du rapport de migration HTML (download=1 pour téléchargement) */
+export const taskReportUrl = (taskId, download = false) =>
+  `${API_BASE}/conversion/tasks/${taskId}/report${download ? '?download=1' : ''}`
+
 /** Lister toutes les tâches */
 export const listTasks = () =>
   api.get('/conversion/tasks')

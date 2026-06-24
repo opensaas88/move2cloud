@@ -11,9 +11,14 @@ import { useState, useEffect, useRef } from 'react'
 import {
   Play, RefreshCw, CheckCircle2, XCircle,
   Download, Cog, CloudUpload, Loader2, ArrowRight, Sparkles,
-  AlertTriangle, Monitor
+  AlertTriangle, Monitor, Wallet, FileText
 } from 'lucide-react'
-import { startConversion, getTaskStatus, taskEventsUrl, listS3Objects, listFlavors } from '../api/client'
+import {
+  startConversion, getTaskStatus, taskEventsUrl, taskReportUrl,
+  listS3Objects, listFlavors,
+} from '../api/client'
+import { estimateMonthlyCost, formatEUR } from '../utils/cost'
+import { formatDuration } from '../utils/format'
 
 const TERMINAL = ['completed', 'failed']
 
@@ -248,10 +253,32 @@ export default function TaskMonitor({ uploadedFile }) {
 
         {/* Résultat final */}
         {task.status === 'completed' && task.glance_image_id && (
-          <div className="flex items-center gap-2 px-3 py-2 bg-brand-50 border border-brand-100
-            rounded-lg text-xs text-brand-700">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Image Glance : <span className="font-mono">{task.glance_image_id}</span></span>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 px-3 py-2 bg-brand-50 border border-brand-100
+              rounded-lg text-xs text-brand-700">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Image Glance : <span className="font-mono">{task.glance_image_id}</span></span>
+            </div>
+            <div className="flex items-center justify-between">
+              {task.created_at && task.updated_at && (
+                <span className="text-[11px] text-gray-400">
+                  Durée : {formatDuration(
+                    (new Date(task.updated_at) - new Date(task.created_at)) / 1000
+                  )}
+                </span>
+              )}
+              <a
+                href={taskReportUrl(task.task_id)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px]
+                  font-medium bg-gray-50 border border-gray-200 text-gray-600
+                  hover:bg-gray-100 hover:text-gray-800 transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Rapport de migration
+              </a>
+            </div>
           </div>
         )}
 
@@ -404,6 +431,24 @@ export default function TaskMonitor({ uploadedFile }) {
             </div>
           )
         )}
+
+        {/* Estimation indicative du coût mensuel */}
+        {(() => {
+          const costFlavor = selectedFlavor || bestFlavor
+          const cost = estimateMonthlyCost(costFlavor)
+          if (!cost) return null
+          return (
+            <div className="flex items-start gap-2 px-3.5 py-2.5 bg-gray-50 border border-gray-200
+              rounded-xl text-xs text-gray-600">
+              <Wallet className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-gray-400" />
+              <span>
+                Coût mensuel estimé pour <span className="font-mono font-semibold">{costFlavor.name}</span> :
+                <span className="font-semibold text-gray-800 ml-1">{formatEUR(cost.total)}/mois</span>
+                <span className="text-gray-400"> — estimation indicative, hors remises ; à valider sur votre grille OVHcloud.</span>
+              </span>
+            </div>
+          )
+        })()}
 
         {/* Disque cible + RAM min */}
         <div className="grid grid-cols-2 gap-3.5">

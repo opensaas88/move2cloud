@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from app.config import TEMP_DIR, settings
+from app.config import TEMP_DIR, config_store, settings
 from app.models.schemas import TaskInfo, TaskStatus
 from app.services import glance_service, s3_service
 from app.services.s3_service import S3ObjectNotFoundError
@@ -371,6 +371,9 @@ async def _execute_pipeline(
             lambda: s3_service.download_from_s3(s3_key, vmdk_path, download_progress),
         )
 
+        # Mémoriser la taille source (rapport de migration)
+        _update_task(task_id, source_size_bytes=file_size)
+
         # Vérifier l'espace disque pour la conversion
         if not _check_disk_space(file_size):
             raise RuntimeError(
@@ -402,6 +405,7 @@ async def _execute_pipeline(
         _cleanup_files(vmdk_path)
 
         qcow2_size = os.path.getsize(qcow2_path)
+        _update_task(task_id, qcow2_size_bytes=qcow2_size)
         logger.info(
             f"QCOW2 généré : {qcow2_path} ({qcow2_size // (1024*1024)} Mo)"
         )
@@ -485,6 +489,7 @@ async def _execute_pipeline(
             progress=100,
             message=f"Image importée avec succès ! ID Glance : {glance_image_id}",
             glance_image_id=glance_image_id,
+            min_disk_gb=min_disk_gb,
         )
         logger.info(
             f"Pipeline terminé pour la tâche {task_id} — "
@@ -535,6 +540,9 @@ def create_conversion_task(
     _evict_old_tasks()
     task_id = str(uuid.uuid4())[:8]
 
+    # Région de destination (où résident les données) pour le rapport/souveraineté
+    region = config_store.s3.region if config_store.s3 else None
+
     task = TaskInfo(
         task_id=task_id,
         status=TaskStatus.PENDING,
@@ -542,6 +550,11 @@ def create_conversion_task(
         message="Tâche créée, en attente de lancement…",
         s3_key=s3_key,
         image_name=image_name,
+        region=region,
+        min_disk_gb=min_disk_gb,
+        min_ram_mb=min_ram_mb,
+        disk_bus=disk_bus,
+        os_type=os_type,
     )
     _tasks[task_id] = task
     logger.info(f"Tâche de conversion créée : {task_id} pour {s3_key}")

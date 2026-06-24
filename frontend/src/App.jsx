@@ -19,6 +19,7 @@ import SettingsPanel from './components/Settings'
 import UploadPanel from './components/Upload'
 import TaskMonitor from './components/TaskMonitor'
 import Login from './components/Login'
+import SovereigntyBanner from './components/SovereigntyBanner'
 import { getAuthConfig, getCurrentUser, logout } from './api/client'
 
 // Définition des étapes du workflow
@@ -157,6 +158,11 @@ export default function App() {
             <span className="font-mono text-gray-500">.vmdk</span> vers OVHcloud
             Public Cloud — Object Storage, conversion QCOW2 et import Glance.
           </p>
+        </div>
+
+        {/* ── Bandeau souveraineté ───────────────── */}
+        <div className="mb-6">
+          <SovereigntyBanner />
         </div>
 
         {/* ── Stepper horizontal ─────────────────── */}

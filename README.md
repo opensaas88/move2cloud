@@ -182,6 +182,8 @@ cloud-migration-app-vmware-openstack/
 | `GET`  | `/api/s3/objects` | Lister les VMDK dans S3 |
 | `POST` | `/api/conversion/start` | Lancer une conversion |
 | `GET`  | `/api/conversion/tasks/{id}` | Statut d'une tâche |
+| `GET`  | `/api/conversion/tasks/{id}/events` | Flux SSE d'avancement (temps réel) |
+| `GET`  | `/api/conversion/tasks/{id}/report` | Rapport de migration (HTML imprimable / PDF) |
 | `GET`  | `/api/conversion/tasks` | Lister toutes les tâches |
 | `GET`  | `/api/conversion/flavors` | Lister les flavors OVHcloud (Nova) |
 

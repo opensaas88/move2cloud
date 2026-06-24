@@ -8,11 +8,11 @@ import asyncio
 import logging
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 
 from app.config import config_store
 from app.models.schemas import ConversionRequest, FlavorInfo, TaskInfo
-from app.services import conversion_service, glance_service
+from app.services import conversion_service, glance_service, report_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/conversion", tags=["Conversion"])
@@ -87,6 +87,28 @@ async def get_task_status(task_id: str):
             detail=f"Tâche '{task_id}' introuvable."
         )
     return task
+
+
+@router.get(
+    "/tasks/{task_id}/report",
+    response_class=HTMLResponse,
+    summary="Rapport de migration (HTML imprimable / PDF)",
+)
+async def task_report(task_id: str, download: bool = False):
+    """
+    Génère un rapport de migration HTML autonome (imprimable en PDF par le
+    navigateur) — livrable client/audit rappelant la résidence des données.
+    """
+    task = conversion_service.get_task(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail=f"Tâche '{task_id}' introuvable.")
+
+    html = report_service.render_html(task)
+    headers = {}
+    if download:
+        name = (task.image_name or task.task_id).replace("/", "_")
+        headers["Content-Disposition"] = f'attachment; filename="rapport-migration-{name}.html"'
+    return HTMLResponse(content=html, headers=headers)
 
 
 @router.get(
