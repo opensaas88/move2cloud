@@ -7,15 +7,15 @@
  * pipeline (Download → Convert → Upload Glance).
  */
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import {
   Play, RefreshCw, CheckCircle2, XCircle,
   Download, Cog, CloudUpload, Loader2, ArrowRight, Sparkles,
-  AlertTriangle, Monitor, Wallet, FileText
+  AlertTriangle, Monitor, Wallet, FileText, Layers, File, ListChecks
 } from 'lucide-react'
 import {
   startConversion, getTaskStatus, taskEventsUrl, taskReportUrl,
-  listS3Objects, listFlavors,
+  listS3Objects, listFlavors, listTasks,
 } from '../api/client'
 import { estimateMonthlyCost, formatEUR } from '../utils/cost'
 import { formatDuration } from '../utils/format'
@@ -56,6 +56,12 @@ export default function TaskMonitor({ uploadedFile }) {
   const eventSourcesRef = useRef({})     // task_id → EventSource (SSE)
   const pollTimersRef = useRef({})       // task_id → interval (polling de secours)
 
+  // ── Migration par lot ──
+  const [mode, setMode] = useState('single')        // 'single' | 'batch'
+  const [selectedKeys, setSelectedKeys] = useState([]) // clés S3 cochées
+  const [imageSuffix, setImageSuffix] = useState('-migrated')
+  const listPollRef = useRef(null)                  // interval de polling global (lot)
+
   // Pré-remplir avec le fichier uploadé
   useEffect(() => {
     if (uploadedFile) {
@@ -76,8 +82,10 @@ export default function TaskMonitor({ uploadedFile }) {
     return () => {
       Object.values(eventSourcesRef.current).forEach(es => es.close())
       Object.values(pollTimersRef.current).forEach(id => clearInterval(id))
+      if (listPollRef.current) clearInterval(listPollRef.current)
       eventSourcesRef.current = {}
       pollTimersRef.current = {}
+      listPollRef.current = null
     }
   }, [])
 
@@ -181,6 +189,80 @@ export default function TaskMonitor({ uploadedFile }) {
       setLaunching(false)
     }
   }
+
+  // ── Migration par lot ─────────────────────
+  // Polling global de la liste : un seul flux pour N tâches (évite la limite
+  // ~6 connexions SSE du navigateur lors d'un gros lot).
+  const stopListPolling = () => {
+    if (listPollRef.current) { clearInterval(listPollRef.current); listPollRef.current = null }
+  }
+
+  const startListPolling = () => {
+    if (listPollRef.current) return
+    listPollRef.current = setInterval(async () => {
+      try {
+        const res = await listTasks()
+        const byId = {}
+        ;(res.data || []).forEach(t => { byId[t.task_id] = t })
+        let anyActive = false
+        setTasks(prev => prev.map(t => {
+          const updated = byId[t.task_id] || t
+          if (!TERMINAL.includes(updated.status)) anyActive = true
+          return updated
+        }))
+        if (!anyActive) stopListPolling()
+      } catch { /* transitoire : on réessaiera au tick suivant */ }
+    }, 2500)
+  }
+
+  const toggleKey = (key) =>
+    setSelectedKeys(prev =>
+      prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key])
+
+  const allSelected = s3Objects.length > 0 && selectedKeys.length === s3Objects.length
+  const toggleSelectAll = () =>
+    setSelectedKeys(allSelected ? [] : s3Objects.map(o => o.key))
+
+  const handleBatchConversion = async () => {
+    if (selectedKeys.length === 0) return
+    setLaunching(true)
+    try {
+      const launched = []
+      for (const key of selectedKeys) {
+        const base = key.split('/').pop().replace(/\.vmdk$/i, '')
+        const name = `${base}${imageSuffix}`
+        try {
+          // Dimensionnement auto (min_disk_gb=0) : déduit de la taille virtuelle
+          const res = await startConversion(key, name, 0, minRamMb, diskBus, osType)
+          launched.push(res.data)
+        } catch (e) {
+          console.error('Lot — échec du lancement pour', key, e)
+        }
+      }
+      if (launched.length) {
+        setTasks(prev => [...launched, ...prev])
+        startListPolling() // un seul flux de suivi pour tout le lot
+      }
+      setSelectedKeys([])
+    } finally {
+      setLaunching(false)
+    }
+  }
+
+  // ── Synthèse globale des tâches (tableau de bord) ──
+  const summary = useMemo(() => {
+    const s = { total: tasks.length, active: 0, completed: 0, failed: 0, pending: 0 }
+    let progressSum = 0
+    for (const t of tasks) {
+      progressSum += t.progress || 0
+      if (t.status === 'completed') s.completed++
+      else if (t.status === 'failed') s.failed++
+      else if (t.status === 'pending') s.pending++
+      else s.active++
+    }
+    s.avgProgress = tasks.length ? Math.round(progressSum / tasks.length) : 0
+    return s
+  }, [tasks])
 
   // ── Rendu d'une tâche individuelle ────────
   const TaskCard = ({ task }) => {
@@ -306,6 +388,24 @@ export default function TaskMonitor({ uploadedFile }) {
           Convertir &amp; Importer
         </h3>
 
+        {/* Sélecteur de mode : unitaire / par lot */}
+        <div className="flex gap-1 p-1 bg-gray-50 border border-gray-200 rounded-xl">
+          {[
+            { id: 'single', label: 'Migration unitaire', icon: File },
+            { id: 'batch', label: 'Migration par lot', icon: Layers },
+          ].map(m => {
+            const Icon = m.icon
+            return (
+              <button key={m.id} onClick={() => setMode(m.id)}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition-colors
+                  ${mode === m.id ? 'bg-white text-brand-600 shadow-card' : 'text-gray-400 hover:text-gray-600'}`}>
+                <Icon className="w-3.5 h-3.5" /> {m.label}
+              </button>
+            )
+          })}
+        </div>
+
+        {mode === 'single' && (<>
         {/* Sélection du fichier S3 */}
         <div className="space-y-1.5">
           <label className="field-label">Fichier VMDK source (Object Storage)</label>
@@ -500,7 +600,125 @@ export default function TaskMonitor({ uploadedFile }) {
             Les données réelles de la VM doivent tenir dans cette taille.
           </p>
         </div>
+        </>)}
+
+        {/* ── Mode par lot ─────────────────────── */}
+        {mode === 'batch' && (<>
+          {/* Sélection multiple de fichiers */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="field-label">
+                Fichiers VMDK à migrer ({selectedKeys.length} sélectionné{selectedKeys.length > 1 ? 's' : ''})
+              </label>
+              <div className="flex items-center gap-2">
+                <button onClick={toggleSelectAll} className="text-[11px] text-brand-600 hover:underline">
+                  {allSelected ? 'Tout désélectionner' : 'Tout sélectionner'}
+                </button>
+                <button onClick={loadS3Objects} title="Rafraîchir la liste S3"
+                  className="p-1 rounded hover:bg-gray-100">
+                  <RefreshCw className="w-3.5 h-3.5 text-gray-400" />
+                </button>
+              </div>
+            </div>
+            {s3Objects.length === 0 ? (
+              <p className="text-xs text-gray-400">Aucun fichier .vmdk trouvé dans le bucket.</p>
+            ) : (
+              <div className="max-h-56 overflow-auto rounded-xl border border-gray-200 divide-y divide-gray-100">
+                {s3Objects.map(obj => {
+                  const checked = selectedKeys.includes(obj.key)
+                  return (
+                    <label key={obj.key}
+                      className={`flex items-center gap-2.5 px-3 py-2 cursor-pointer text-xs
+                        ${checked ? 'bg-brand-50/50' : 'hover:bg-gray-50'}`}>
+                      <input type="checkbox" checked={checked}
+                        onChange={() => toggleKey(obj.key)} className="accent-brand-500" />
+                      <File className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
+                      <span className="font-mono text-gray-700 truncate flex-1">{obj.key.split('/').pop()}</span>
+                      <span className="text-gray-400">{(obj.size / (1024 ** 3)).toFixed(1)} Go</span>
+                    </label>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Options communes au lot */}
+          <div className="grid grid-cols-2 gap-3.5">
+            <div className="space-y-1.5">
+              <label className="field-label">Type d'OS</label>
+              <select value={osType} onChange={(e) => setOsType(e.target.value)} className="input-field">
+                <option value="linux">Linux</option>
+                <option value="windows">Windows</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="field-label">Bus disque</label>
+              <select value={diskBus} onChange={(e) => setDiskBus(e.target.value)} className="input-field">
+                <option value="scsi">SCSI virtio (recommandé)</option>
+                <option value="ide">IDE — legacy</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="field-label">RAM min (Mo)</label>
+              <input type="number" min={0} value={minRamMb}
+                onChange={(e) => setMinRamMb(+e.target.value)} className="input-field" />
+            </div>
+            <div className="space-y-1.5">
+              <label className="field-label">Suffixe du nom d'image</label>
+              <input type="text" value={imageSuffix}
+                onChange={(e) => setImageSuffix(e.target.value)} className="input-field font-mono" />
+            </div>
+          </div>
+
+          <p className="text-[11px] text-gray-400">
+            Dimensionnement automatique : la taille virtuelle de chaque image est déduite du VMDK.
+            La concurrence est gérée côté serveur — les migrations au-delà du quota restent « en attente ».
+          </p>
+
+          <button onClick={handleBatchConversion}
+            disabled={launching || selectedKeys.length === 0}
+            className="w-full py-3 rounded-xl text-sm font-semibold transition-all duration-200
+              bg-brand-500 text-white shadow-card hover:bg-brand-600 hover:shadow-card-hover
+              active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed">
+            <span className="flex items-center justify-center gap-2">
+              {launching ? (
+                <><Loader2 className="w-4 h-4 animate-spin" /> Lancement…</>
+              ) : (
+                <><Layers className="w-4 h-4" /> Lancer {selectedKeys.length || ''} migration{selectedKeys.length > 1 ? 's' : ''}</>
+              )}
+            </span>
+          </button>
+        </>)}
       </div>
+
+      {/* ── Tableau de bord global ───────────── */}
+      {tasks.length > 0 && (
+        <div className="card p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
+              <ListChecks className="w-4 h-4 text-brand-500" /> Tableau de bord ({summary.total})
+            </h3>
+            <span className="text-xs text-gray-400">{summary.avgProgress}% global</span>
+          </div>
+          <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+            <div className="h-full bg-brand-500 rounded-full transition-all duration-500"
+              style={{ width: `${summary.avgProgress}%` }} />
+          </div>
+          <div className="grid grid-cols-4 gap-2 text-center">
+            {[
+              { label: 'En attente', val: summary.pending, cls: 'text-gray-500' },
+              { label: 'En cours', val: summary.active, cls: 'text-accent-600' },
+              { label: 'Terminées', val: summary.completed, cls: 'text-brand-600' },
+              { label: 'Erreurs', val: summary.failed, cls: 'text-red-500' },
+            ].map(s => (
+              <div key={s.label} className="rounded-lg bg-gray-50 border border-gray-100 py-2">
+                <div className={`text-lg font-bold ${s.cls}`}>{s.val}</div>
+                <div className="text-[10px] text-gray-400 uppercase tracking-wide">{s.label}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* ── Liste des tâches ─────────────────── */}
       {tasks.length > 0 && (
