@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 def _utc_now_iso() -> str:
@@ -69,6 +69,60 @@ class AppConfig(BaseModel):
     """Configuration complète de l'application (S3 + OVH)."""
     s3: S3Credentials
     ovh: OVHCredentials
+
+
+# ──────────────────────────────────────────────
+#  Profils clients (multi-tenant MSP)
+# ──────────────────────────────────────────────
+
+class ProfileSummary(BaseModel):
+    """Résumé non sensible d'un profil client (sans secrets)."""
+    name: str
+    active: bool = False
+    s3_configured: bool = False
+    ovh_configured: bool = False
+    s3_bucket: Optional[str] = None
+    s3_region: Optional[str] = None
+    ovh_region: Optional[str] = None
+
+
+class ProfileRequest(BaseModel):
+    """Requête de création/sélection d'un profil client."""
+    name: str = Field(..., min_length=1, max_length=64, description="Nom du profil client")
+
+
+# ──────────────────────────────────────────────
+#  Notifications de fin de migration
+# ──────────────────────────────────────────────
+
+class NotificationConfig(BaseModel):
+    """Configuration runtime des notifications de fin de migration."""
+    webhook_url: str = Field(
+        default="", description="Webhook Slack / Teams / JSON générique"
+    )
+    notify_on: str = Field(
+        default="all", description="Filtre : all | success | failure"
+    )
+    email_to: list[str] = Field(
+        default_factory=list, description="Destinataires e-mail (SMTP)"
+    )
+
+    @field_validator("notify_on")
+    @classmethod
+    def _validate_notify_on(cls, value: str) -> str:
+        allowed = {"all", "success", "failure"}
+        if value not in allowed:
+            raise ValueError(f"notify_on doit être l'un de {sorted(allowed)}")
+        return value
+
+
+class NotificationStatus(BaseModel):
+    """État effectif des notifications (sans secrets SMTP)."""
+    webhook_configured: bool = False
+    webhook_kind: Optional[str] = None
+    email_configured: bool = False
+    email_recipients: int = 0
+    notify_on: str = "all"
 
 
 # ──────────────────────────────────────────────
@@ -162,6 +216,15 @@ class TaskInfo(BaseModel):
     min_ram_mb: Optional[int] = None
     disk_bus: Optional[str] = None
     os_type: Optional[str] = None
+    # Profil client (multi-tenant MSP) à l'origine de la migration
+    profile: Optional[str] = Field(default=None, description="Profil client actif")
+    # Empreintes d'intégrité (preuve de non-altération, audit)
+    source_sha256: Optional[str] = Field(
+        default=None, description="SHA-256 du VMDK source téléchargé"
+    )
+    qcow2_sha256: Optional[str] = Field(
+        default=None, description="SHA-256 du QCOW2 généré"
+    )
 
 
 class FlavorInfo(BaseModel):

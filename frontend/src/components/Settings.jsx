@@ -12,6 +12,8 @@ import {
   saveS3Credentials, saveOVHCredentials,
   testS3Connection, testOVHConnection, getConfigStatus
 } from '../api/client'
+import ProfileSelector from './ProfileSelector'
+import Notifications from './Notifications'
 
 // Mapping région → endpoint OVH (constante de module : pas recréée à chaque rendu)
 const OVH_S3_REGIONS = {
@@ -95,16 +97,22 @@ export default function Settings({ onConfigured }) {
   const [s3Open, setS3Open] = useState(true)
   const [ovhOpen, setOvhOpen] = useState(true)
 
-  // Charger l'état de la configuration au montage
-  useEffect(() => {
+  // Charger l'état de la configuration (au montage et à chaque changement de profil)
+  const loadStatus = () => {
     getConfigStatus().then(res => {
-      if (res.data.s3_configured) setS3Status('ok')
-      if (res.data.ovh_configured) setOvhStatus('ok')
-      if (res.data.s3_configured && res.data.ovh_configured) {
-        onConfigured?.(true)
-      }
+      setS3Status(res.data.s3_configured ? 'ok' : null)
+      setOvhStatus(res.data.ovh_configured ? 'ok' : null)
+      onConfigured?.(res.data.s3_configured && res.data.ovh_configured)
     }).catch(() => { /* Pas de backend, ignorer */ })
-  }, [])
+  }
+
+  useEffect(() => { loadStatus() }, [])
+
+  // Le changement de profil recharge la configuration du nouveau client
+  const handleProfileChange = () => {
+    setS3Error(''); setOvhError('')
+    loadStatus()
+  }
 
   // Synchroniser l'endpoint quand la région change
   const handleS3RegionChange = (e) => {
@@ -147,6 +155,9 @@ export default function Settings({ onConfigured }) {
 
   return (
     <div className="space-y-5 animate-slide-up">
+      {/* ── Sélecteur de profil client (multi-tenant MSP) ── */}
+      <ProfileSelector onProfileChange={handleProfileChange} />
+
       {/* ── Section Object Storage ────────────── */}
       <section className="card overflow-hidden">
         <button
@@ -265,6 +276,9 @@ export default function Settings({ onConfigured }) {
           </div>
         )}
       </section>
+
+      {/* ── Section Notifications de fin de migration ── */}
+      <Notifications />
     </div>
   )
 }

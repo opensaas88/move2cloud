@@ -84,9 +84,14 @@ def render_html(task: TaskInfo) -> str:
         flavor_bits.append(f"{task.min_ram_mb} Mo RAM")
     flavor_str = " · ".join(flavor_bits) if flavor_bits else "—"
 
-    rows = "".join([
+    rows_list = [
         _row("Identifiant de tâche", task.task_id),
         _row("Statut", status_fr),
+    ]
+    # Profil client (multi-tenant MSP) — masqué pour le profil par défaut
+    if task.profile and task.profile != "default":
+        rows_list.append(_row("Client / profil", task.profile))
+    rows_list += [
         _row("Fichier source (Object Storage)", task.s3_key or "—"),
         _row("Taille source (VMDK)", _fmt_size(task.source_size_bytes)),
         _row("Image cible (Glance)", task.image_name or "—"),
@@ -98,9 +103,17 @@ def render_html(task: TaskInfo) -> str:
         _row("Créée le", task.created_at),
         _row("Terminée le", task.updated_at),
         _row("Durée totale", duration),
-    ])
+    ]
+    rows = "".join(rows_list)
     if task.error:
         rows += _row("Erreur", task.error)
+
+    # Empreintes d'intégrité (preuve de non-altération) — section dédiée si dispo.
+    integrity_rows = ""
+    if task.source_sha256:
+        integrity_rows += _row("SHA-256 source (VMDK)", task.source_sha256)
+    if task.qcow2_sha256:
+        integrity_rows += _row("SHA-256 image (QCOW2)", task.qcow2_sha256)
 
     return f"""<!DOCTYPE html>
 <html lang="fr">
@@ -112,7 +125,9 @@ def render_html(task: TaskInfo) -> str:
   body {{ font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
          color: #1f2937; max-width: 820px; margin: 40px auto; padding: 0 24px; }}
   h1 {{ font-size: 22px; margin: 0 0 4px; }}
+  h2.sec {{ font-size: 15px; margin: 28px 0 4px; color: #111827; }}
   .sub {{ color: #6b7280; font-size: 13px; margin-bottom: 24px; }}
+  .sub2 {{ color: #6b7280; font-size: 12px; margin: 0 0 10px; }}
   .sov {{ background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46;
           border-radius: 10px; padding: 12px 16px; font-size: 13px; margin-bottom: 24px; }}
   .sov strong {{ display: block; margin-bottom: 2px; }}
@@ -135,6 +150,11 @@ def render_html(task: TaskInfo) -> str:
   </div>
 
   <table>{rows}</table>
+
+  {f'''<h2 class="sec">🔐 Intégrité des données</h2>
+  <p class="sub2">Empreintes cryptographiques SHA-256 calculées lors de la migration —
+  permettent de prouver que les fichiers n'ont pas été altérés pendant le transfert et la conversion.</p>
+  <table>{integrity_rows}</table>''' if integrity_rows else ''}
 
   <footer>
     Document généré automatiquement par Cloud Migration Tool. Les éléments ci-dessus
