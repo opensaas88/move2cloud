@@ -7,9 +7,15 @@ variables d'environnement ou fichier `.env` (cf. `.env.example`).
 
 Les credentials S3/OpenStack restent stockés en mémoire pour ce POC.
 En production, utiliser un vault (HashiCorp Vault, OVH KMS, etc.).
+
+Multi-tenant (MSP) : les credentials sont cloisonnés par **profil client** via
+`ConfigStore`. Chaque profil possède son propre jeu S3 + OpenStack ; le profil
+« actif » alimente les services (S3/Glance) de façon transparente, ce qui évite
+de mélanger les credentials de plusieurs clients dans un singleton partagé.
 """
 
 import os
+import re
 from typing import Annotated, Optional
 
 from pydantic import field_validator
@@ -68,6 +74,25 @@ class Settings(BaseSettings):
     # Taille maximale acceptée pour un upload VMDK (Go) — validation serveur.
     max_upload_size_gb: int = 500
 
+    # ── Notifications de fin de migration ──
+    # Webhook HTTP appelé lorsqu'une tâche atteint un état terminal. Le format
+    # (Slack / Microsoft Teams / JSON générique) est détecté depuis l'URL.
+    # Vide = notifications webhook désactivées.
+    notify_webhook_url: str = ""
+    # Filtre : "all" (succès + échec), "success" ou "failure".
+    notify_on: str = "all"
+    # Délai max (s) d'un appel de notification (webhook ou SMTP).
+    notify_timeout_seconds: int = 10
+    # ── E-mail (SMTP) optionnel ──
+    # Liste CSV de destinataires. Vide = e-mail désactivé.
+    notify_email_to: Annotated[list[str], NoDecode] = []
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_use_tls: bool = True
+
     # Exposition des métriques Prometheus sur /metrics.
     enable_metrics: bool = True
 
@@ -91,7 +116,9 @@ class Settings(BaseSettings):
         "http://frontend:3000",
     ]
 
-    @field_validator("cors_origins", "github_allowed_logins", mode="before")
+    @field_validator(
+        "cors_origins", "github_allowed_logins", "notify_email_to", mode="before"
+    )
     @classmethod
     def _split_csv(cls, value):
         """Accepte une liste CSV (`a,b,c`) depuis l'environnement."""
@@ -117,10 +144,23 @@ PRESIGNED_URL_EXPIRY = settings.presigned_url_expiry
 os.makedirs(TEMP_DIR, exist_ok=True)
 
 
+#  Nom du profil par défaut (toujours présent, non supprimable).
+DEFAULT_PROFILE = "default"
+
+#  Caractères autorisés dans un nom de profil (clé de registre + libellé rapport).
+_PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9 ._\-]{1,64}$")
+
+
 class ConfigStore:
     """
-    Singleton pour stocker la configuration en mémoire.
-    Thread-safe grâce au GIL Python pour les opérations simples.
+    Registre des credentials, cloisonné par **profil client** (multi-tenant MSP).
+
+    Chaque profil contient un jeu indépendant de credentials S3 + OpenStack.
+    Le profil « actif » est exposé via les propriétés `s3` / `ovh`, ce qui
+    préserve la compatibilité avec le code existant (services S3 / Glance), tout
+    en évitant de mélanger les credentials de plusieurs clients.
+
+    Singleton : thread-safe grâce au GIL Python pour ces opérations simples.
     """
 
     _instance = None
@@ -128,35 +168,113 @@ class ConfigStore:
     def __new__(cls):
         if cls._instance is None:
             cls._instance = super().__new__(cls)
-            cls._instance._s3: Optional[S3Credentials] = None
-            cls._instance._ovh: Optional[OVHCredentials] = None
+            cls._instance._init_state()
         return cls._instance
+
+    def _init_state(self):
+        """(Ré)initialise le registre avec un unique profil par défaut, vide."""
+        self._profiles: dict[str, dict] = {DEFAULT_PROFILE: {"s3": None, "ovh": None}}
+        self._active: str = DEFAULT_PROFILE
+
+    # ── Profil actif (compat. ascendante) ──────────────────
+    @property
+    def active_profile(self) -> str:
+        """Nom du profil client actuellement actif."""
+        return self._active
+
+    def _current(self) -> dict:
+        return self._profiles[self._active]
 
     @property
     def s3(self) -> Optional[S3Credentials]:
-        return self._s3
+        return self._current()["s3"]
 
     @s3.setter
     def s3(self, value: S3Credentials):
-        self._s3 = value
+        self._current()["s3"] = value
 
     @property
     def ovh(self) -> Optional[OVHCredentials]:
-        return self._ovh
+        return self._current()["ovh"]
 
     @ovh.setter
     def ovh(self, value: OVHCredentials):
-        self._ovh = value
+        self._current()["ovh"] = value
 
     @property
     def is_configured(self) -> bool:
-        """Vérifie que les deux jeux de credentials sont renseignés."""
-        return self._s3 is not None and self._ovh is not None
+        """Vérifie que les deux jeux de credentials du profil actif sont renseignés."""
+        current = self._current()
+        return current["s3"] is not None and current["ovh"] is not None
+
+    # ── Gestion des profils clients ────────────────────────
+    @staticmethod
+    def _normalize(name: str) -> str:
+        """Valide et normalise un nom de profil (lève ValueError si invalide)."""
+        candidate = (name or "").strip()
+        if not _PROFILE_NAME_RE.match(candidate):
+            raise ValueError(
+                "Nom de profil invalide : 1 à 64 caractères alphanumériques, "
+                "espace, point, tiret ou underscore."
+            )
+        return candidate
+
+    def list_profiles(self) -> list[dict]:
+        """
+        Retourne un résumé (sans secrets) de tous les profils, le profil actif
+        en premier, puis par ordre alphabétique.
+        """
+        summaries = []
+        for name, profile in self._profiles.items():
+            s3, ovh = profile["s3"], profile["ovh"]
+            summaries.append({
+                "name": name,
+                "active": name == self._active,
+                "s3_configured": s3 is not None,
+                "ovh_configured": ovh is not None,
+                "s3_bucket": s3.bucket_name if s3 else None,
+                "s3_region": s3.region if s3 else None,
+                "ovh_region": ovh.region if ovh else None,
+            })
+        summaries.sort(key=lambda s: (not s["active"], s["name"].lower()))
+        return summaries
+
+    def create_profile(self, name: str, activate: bool = True) -> str:
+        """
+        Crée un profil client vide (idempotent) et l'active par défaut.
+        Retourne le nom normalisé.
+        """
+        normalized = self._normalize(name)
+        self._profiles.setdefault(normalized, {"s3": None, "ovh": None})
+        if activate:
+            self._active = normalized
+        return normalized
+
+    def select_profile(self, name: str) -> str:
+        """Active un profil existant. Lève KeyError s'il n'existe pas."""
+        normalized = self._normalize(name)
+        if normalized not in self._profiles:
+            raise KeyError(normalized)
+        self._active = normalized
+        return normalized
+
+    def delete_profile(self, name: str) -> None:
+        """
+        Supprime un profil. Le profil par défaut ne peut pas être supprimé.
+        Si le profil actif est supprimé, on retombe sur le profil par défaut.
+        """
+        normalized = self._normalize(name)
+        if normalized == DEFAULT_PROFILE:
+            raise ValueError("Le profil par défaut ne peut pas être supprimé.")
+        if normalized not in self._profiles:
+            raise KeyError(normalized)
+        del self._profiles[normalized]
+        if self._active == normalized:
+            self._active = DEFAULT_PROFILE
 
     def reset(self):
-        """Réinitialise toute la configuration."""
-        self._s3 = None
-        self._ovh = None
+        """Réinitialise toute la configuration (tous les profils)."""
+        self._init_state()
 
 
 # Instance globale

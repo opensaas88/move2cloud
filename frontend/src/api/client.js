@@ -59,6 +59,42 @@ export const testOVHConnection = () =>
   api.post('/settings/test/ovh')
 
 // ──────────────────────────────────────────────
+//  Profils clients (multi-tenant MSP)
+// ──────────────────────────────────────────────
+
+/** Lister les profils clients (profil actif en tête) */
+export const listProfiles = () =>
+  api.get('/settings/profiles')
+
+/** Créer (et activer) un profil client */
+export const createProfile = (name) =>
+  api.post('/settings/profiles', { name })
+
+/** Activer un profil client existant */
+export const selectProfile = (name) =>
+  api.post('/settings/profiles/select', { name })
+
+/** Supprimer un profil client */
+export const deleteProfile = (name) =>
+  api.delete(`/settings/profiles/${encodeURIComponent(name)}`)
+
+// ──────────────────────────────────────────────
+//  Notifications de fin de migration
+// ──────────────────────────────────────────────
+
+/** Récupérer l'état des notifications */
+export const getNotificationStatus = () =>
+  api.get('/settings/notifications')
+
+/** Configurer les notifications (webhook + filtre + e-mails) */
+export const saveNotifications = (config) =>
+  api.post('/settings/notifications', config)
+
+/** Envoyer une notification de test */
+export const testNotification = () =>
+  api.post('/settings/notifications/test')
+
+// ──────────────────────────────────────────────
 //  S3 Upload (URLs pré-signées)
 // ──────────────────────────────────────────────
 
@@ -124,6 +160,10 @@ export const getTaskStatus = (taskId) =>
 /** URL du flux SSE d'avancement d'une tâche (pour EventSource) */
 export const taskEventsUrl = (taskId) =>
   `${API_BASE}/conversion/tasks/${taskId}/events`
+
+/** URL du rapport de migration HTML (download=1 pour téléchargement) */
+export const taskReportUrl = (taskId, download = false) =>
+  `${API_BASE}/conversion/tasks/${taskId}/report${download ? '?download=1' : ''}`
 
 /** Lister toutes les tâches */
 export const listTasks = () =>

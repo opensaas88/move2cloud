@@ -8,8 +8,16 @@ import logging
 from fastapi import APIRouter, HTTPException
 
 from app.config import config_store
-from app.models.schemas import AppConfig, OVHCredentials, S3Credentials
-from app.services import glance_service, s3_service
+from app.models.schemas import (
+    AppConfig,
+    NotificationConfig,
+    NotificationStatus,
+    OVHCredentials,
+    ProfileRequest,
+    ProfileSummary,
+    S3Credentials,
+)
+from app.services import glance_service, notification_service, s3_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/settings", tags=["Configuration"])
@@ -41,8 +49,9 @@ async def set_all_credentials(config: AppConfig):
 
 @router.get("/status", summary="Vérifier l'état de la configuration")
 async def get_config_status():
-    """Retourne l'état actuel de la configuration (sans les secrets)."""
+    """Retourne l'état actuel de la configuration du profil actif (sans secrets)."""
     return {
+        "active_profile": config_store.active_profile,
         "s3_configured": config_store.s3 is not None,
         "ovh_configured": config_store.ovh is not None,
         "s3_bucket": config_store.s3.bucket_name if config_store.s3 else None,
@@ -51,6 +60,115 @@ async def get_config_status():
         "ovh_region": config_store.ovh.region if config_store.ovh else None,
         "ovh_project_id": config_store.ovh.project_id if config_store.ovh else None,
     }
+
+
+# ──────────────────────────────────────────────
+#  Profils clients (multi-tenant MSP)
+# ──────────────────────────────────────────────
+
+@router.get(
+    "/profiles",
+    response_model=list[ProfileSummary],
+    summary="Lister les profils clients",
+)
+async def list_profiles():
+    """
+    Retourne tous les profils clients (sans secrets), le profil actif en tête.
+    Chaque profil cloisonne son propre jeu de credentials S3 + OVH.
+    """
+    return config_store.list_profiles()
+
+
+@router.post("/profiles", summary="Créer (et activer) un profil client")
+async def create_profile(req: ProfileRequest):
+    """Crée un profil client vide et l'active. Idempotent si déjà présent."""
+    try:
+        name = config_store.create_profile(req.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    logger.info(f"Profil client créé/activé : {name}")
+    return {"message": "Profil créé", "active_profile": name}
+
+
+@router.post("/profiles/select", summary="Activer un profil client existant")
+async def select_profile(req: ProfileRequest):
+    """Bascule le profil actif. Les services S3/Glance utilisent ses credentials."""
+    try:
+        name = config_store.select_profile(req.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"Profil '{req.name}' introuvable.")
+    logger.info(f"Profil client actif : {name}")
+    return {"message": "Profil activé", "active_profile": name}
+
+
+@router.delete("/profiles/{name}", summary="Supprimer un profil client")
+async def delete_profile(name: str):
+    """Supprime un profil client. Le profil par défaut n'est pas supprimable."""
+    try:
+        config_store.delete_profile(name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"Profil '{name}' introuvable.")
+    logger.info(f"Profil client supprimé : {name}")
+    return {"message": "Profil supprimé", "active_profile": config_store.active_profile}
+
+
+# ──────────────────────────────────────────────
+#  Notifications de fin de migration
+# ──────────────────────────────────────────────
+
+@router.get(
+    "/notifications",
+    response_model=NotificationStatus,
+    summary="État des notifications de fin de migration",
+)
+async def get_notifications():
+    """Retourne l'état effectif des notifications (sans secrets SMTP)."""
+    return notification_service.get_status()
+
+
+@router.post("/notifications", summary="Configurer les notifications (runtime)")
+async def set_notifications(config: NotificationConfig):
+    """
+    Surcharge à chaud la configuration des notifications (webhook + filtre +
+    destinataires e-mail). Les paramètres SMTP serveur restent en variables
+    d'environnement pour ne pas exposer de secret via l'API.
+    """
+    notification_service.set_runtime_config(
+        webhook_url=config.webhook_url,
+        notify_on=config.notify_on,
+        email_to=config.email_to,
+    )
+    return {"message": "Notifications configurées", **notification_service.get_status()}
+
+
+@router.post("/notifications/test", summary="Envoyer une notification de test")
+async def test_notifications():
+    """
+    Envoie une notification de test sur les canaux configurés.
+    Utile pour valider un webhook Slack/Teams sans lancer de migration réelle.
+    """
+    from app.models.schemas import TaskInfo, TaskStatus
+
+    sample = TaskInfo(
+        task_id="test1234",
+        status=TaskStatus.COMPLETED,
+        image_name="notification-test",
+        s3_key="vmdk-uploads/test.vmdk",
+        glance_image_id="img-test-0000",
+        profile=config_store.active_profile,
+    )
+    result = notification_service.notify_task_finished(sample)
+    if not (result["webhook"] or result["email"]):
+        raise HTTPException(
+            status_code=400,
+            detail="Aucun canal de notification configuré ou envoi échoué. "
+                   "Vérifiez l'URL du webhook ou la configuration SMTP.",
+        )
+    return {"message": "Notification de test envoyée", **result}
 
 
 @router.post("/test/s3", summary="Tester la connexion OVH Object Storage")
