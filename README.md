@@ -4,6 +4,21 @@
 
 ---
 
+## Fonctionnalités clés
+
+- 🖥️ **Upload direct navigateur → Object Storage** via URLs pré-signées (PUT simple < 5 Go, multipart parallélisé au-delà), avec **régénération des URLs** expirées et **annulation** d'upload.
+- 🔄 **Conversion VMDK → QCOW2** (`qemu-img`, compression & parallélisme configurables) puis **import Glance** avec les propriétés matérielles recommandées par OVH.
+- 📊 **Suivi temps réel** de chaque migration en **SSE** (sans polling), **migration par lot** (multi-VM) et **tableau de bord** global.
+- 🏢 **Profils clients (multi-tenant MSP)** — credentials S3 + OpenStack **cloisonnés par client** au lieu d'un singleton partagé.
+- 🔒 **Intégrité SHA-256** du VMDK source et du QCOW2 (preuve de non-altération, audit).
+- 🧾 **Rapport de migration** HTML imprimable (→ PDF) rappelant la **souveraineté des données** (résidence UE) — livrable client / audit.
+- 💶 **Estimation coût & flavor + ETA** dans l'UI, à partir de la taille et du dimensionnement.
+- 🔔 **Notifications de fin** (webhook Slack / Teams / générique + e-mail SMTP), best-effort et configurables à chaud.
+- 🔐 **Authentification GitHub (OAuth2)** optionnelle + **jeton d'API** pour l'accès programmatique.
+- ✅ **Tests** (pytest + vitest), **CI** GitHub Actions (lint, tests, build, scan Trivy), **métriques Prometheus** et **logs JSON** structurés.
+
+---
+
 ## Architecture
 
 ```
@@ -122,13 +137,17 @@ cloud-migration-app-vmware-openstack/
 │   │   ├── models/
 │   │   │   └── schemas.py       # Modèles Pydantic (validation)
 │   │   ├── routers/
-│   │   │   ├── settings.py      # Endpoints configuration & tests connexion
+│   │   │   ├── auth.py          # Authentification GitHub OAuth2
+│   │   │   ├── settings.py      # Config, tests connexion, profils, notifications
 │   │   │   ├── s3.py            # Endpoints upload S3 (presigned / multipart)
-│   │   │   └── conversion.py    # Endpoints conversion & flavors
+│   │   │   └── conversion.py    # Endpoints conversion, rapport & flavors
 │   │   └── services/
 │   │       ├── s3_service.py    # Logique S3 (presigned URLs, multipart, CORS)
 │   │       ├── glance_service.py # Import OpenStack Glance + flavors Nova
-│   │       └── conversion_service.py # Pipeline VMDK → QCOW2 → Glance
+│   │       ├── conversion_service.py # Pipeline VMDK → QCOW2 → Glance (+ SHA-256)
+│   │       ├── report_service.py # Rapport de migration HTML (souveraineté)
+│   │       └── notification_service.py # Notifications webhook / e-mail
+│   ├── tests/                   # pytest (services + routers, TestClient)
 │   ├── requirements.txt
 │   └── Dockerfile
 ├── frontend/
@@ -136,9 +155,14 @@ cloud-migration-app-vmware-openstack/
 │   │   ├── App.jsx              # Composant racine (stepper + workflow)
 │   │   ├── index.css            # Design system (thème clair, utilitaires)
 │   │   ├── components/
+│   │   │   ├── Login.jsx            # Page de connexion GitHub
+│   │   │   ├── SovereigntyBanner.jsx # Bandeau souveraineté des données
+│   │   │   ├── ProfileSelector.jsx  # Sélecteur de profil client (multi-tenant)
+│   │   │   ├── Notifications.jsx     # Configuration des notifications
 │   │   │   ├── Settings.jsx     # Formulaire credentials
 │   │   │   ├── Upload.jsx       # Upload VMDK (drag & drop)
-│   │   │   └── TaskMonitor.jsx  # Suivi des conversions
+│   │   │   └── TaskMonitor.jsx  # Suivi des conversions (SSE, lot, rapport)
+│   │   ├── utils/               # cost.js, format.js, sovereignty.js (+ tests)
 │   │   └── api/
 │   │       └── client.js        # Client API axios
 │   ├── package.json · tailwind.config.js · vite.config.js
@@ -175,10 +199,19 @@ cloud-migration-app-vmware-openstack/
 | `GET`  | `/api/settings/status` | État de la configuration (sans secrets) |
 | `POST` | `/api/settings/test/s3` | Tester la connexion Object Storage (+ CORS) |
 | `POST` | `/api/settings/test/ovh` | Tester la connexion OpenStack |
+| `GET`  | `/api/settings/profiles` | Lister les profils clients (multi-tenant) |
+| `POST` | `/api/settings/profiles` | Créer (et activer) un profil client |
+| `POST` | `/api/settings/profiles/select` | Activer un profil client existant |
+| `DELETE` | `/api/settings/profiles/{name}` | Supprimer un profil client |
+| `GET`  | `/api/settings/notifications` | État des notifications de fin |
+| `POST` | `/api/settings/notifications` | Configurer les notifications (runtime) |
+| `POST` | `/api/settings/notifications/test` | Envoyer une notification de test |
 | `POST` | `/api/s3/presigned-url` | Générer URL pré-signée PUT |
 | `POST` | `/api/s3/multipart/init` | Initialiser upload multipart |
 | `POST` | `/api/s3/multipart/complete` | Finaliser upload multipart |
+| `POST` | `/api/s3/multipart/refresh-urls` | Régénérer les URLs de parties expirées |
 | `POST` | `/api/s3/multipart/abort` | Annuler un upload multipart |
+| `POST` | `/api/s3/multipart/cleanup` | Nettoyer les uploads multipart orphelins |
 | `GET`  | `/api/s3/objects` | Lister les VMDK dans S3 |
 | `POST` | `/api/conversion/start` | Lancer une conversion |
 | `GET`  | `/api/conversion/tasks/{id}` | Statut d'une tâche |
@@ -210,6 +243,77 @@ ne sont pas renseignés, l'application reste ouverte (mode dev).
 Une fois activé, toutes les routes `/api/*` (hors `/api/auth/*`) exigent une
 session GitHub valide. Le **jeton d'API** (`API_TOKEN` → en-tête `X-API-Token`)
 reste accepté en parallèle pour les accès programmatiques.
+
+---
+
+## Profils clients (multi-tenant MSP)
+
+Un prestataire (MSP) gérant plusieurs clients peut **cloisonner les credentials
+par client** au lieu d'un jeu global partagé. Chaque **profil** possède son propre
+couple Object Storage + OpenStack ; le **profil actif** alimente de façon
+transparente les services S3/Glance (les caches de connexion s'invalident
+automatiquement au changement de profil).
+
+- Sélecteur de profil en tête de l'étape « Configuration » : créer, basculer, supprimer.
+- Le profil est **tracé sur chaque tâche** et apparaît dans le rapport de migration.
+- Le profil `default` est toujours présent et non supprimable.
+
+> Le cloisonnement repose sur un **profil actif** : basculer de profil oriente les
+> opérations suivantes vers les credentials du client concerné. Voir la roadmap
+> ([IMPROVEMENTS.md](IMPROVEMENTS.md)) pour l'isolation stricte par tâche.
+
+---
+
+## Intégrité & rapport de migration
+
+- **Empreintes SHA-256** calculées sur le **VMDK source** (après téléchargement) et
+  sur le **QCOW2** (juste avant l'import Glance, après resize éventuel) — preuve de
+  non-altération pour l'audit. Calcul par blocs (économe en mémoire) et
+  **désactivable** via `COMPUTE_CHECKSUMS=false` pour les très gros disques.
+- **Rapport HTML autonome** (`GET /api/conversion/tasks/{id}/report`, `?download=1`
+  pour le téléchargement) — imprimable en PDF par le navigateur. Il rappelle la
+  **résidence des données** (région OVHcloud en France/UE, conformité RGPD),
+  récapitule les tailles/dimensionnement, et inclut une section **Intégrité** avec
+  les empreintes SHA-256. Livrable client / trace d'audit.
+
+---
+
+## Notifications de fin de migration
+
+Les migrations durent souvent plusieurs heures : une notification **best-effort**
+est envoyée dès qu'une tâche se termine (succès/échec). L'envoi n'échoue **jamais**
+le pipeline.
+
+- **Webhook** Slack / Microsoft Teams / JSON générique (format auto-détecté depuis l'URL).
+- **E-mail** via SMTP (optionnel).
+- Configurable par variables d'environnement **et à chaud** via l'UI /
+  `POST /api/settings/notifications`, avec un bouton **Tester**.
+
+```env
+NOTIFY_WEBHOOK_URL=https://hooks.slack.com/services/...
+NOTIFY_ON=all            # all | success | failure
+# E-mail (optionnel) — nécessite un serveur SMTP
+NOTIFY_EMAIL_TO=ops@exemple.fr
+SMTP_HOST=smtp.exemple.fr
+SMTP_PORT=587
+SMTP_USER=...
+SMTP_PASSWORD=...
+```
+
+---
+
+## Tests & qualité
+
+```bash
+# Backend : lint + tests
+cd backend && ruff check app tests && pytest -q
+
+# Frontend : tests + build
+cd frontend && npm test && npm run build
+```
+
+La **CI GitHub Actions** (`.github/workflows/ci.yml`) exécute ces mêmes étapes plus
+un **scan de vulnérabilités Trivy** à chaque push / pull request.
 
 ---
 

@@ -11,6 +11,7 @@ En production, utiliser Redis ou une base de données pour persister l'état.
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import shutil
@@ -200,13 +201,11 @@ def _get_image_info(image_path: str) -> dict:
     Récupère les infos d'une image disque via qemu-img info.
     Returns: dict avec virtual-size, actual-size, format
     """
-    import json as _json
-
     cmd = ["qemu-img", "info", "--output=json", image_path]
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         if result.returncode == 0:
-            info = _json.loads(result.stdout)
+            info = json.loads(result.stdout)
             virtual_gb = info.get("virtual-size", 0) // (1024**3)
             actual_mb = info.get("actual-size", 0) // (1024**2)
             logger.info(
@@ -297,6 +296,8 @@ async def run_conversion_pipeline(
     min_ram_mb: int = 0,
     disk_bus: str = "scsi",
     os_type: str = "linux",
+    s3_creds=None,
+    ovh_creds=None,
 ):
     """
     Point d'entrée de la conversion (à lancer via asyncio.create_task()).
@@ -304,6 +305,11 @@ async def run_conversion_pipeline(
     Acquiert un slot du sémaphore avant d'exécuter le pipeline : si le quota
     `MAX_CONCURRENT_CONVERSIONS` est atteint, la tâche reste en PENDING jusqu'à
     libération d'un slot, ce qui évite de saturer CPU et disque.
+
+    `s3_creds` / `ovh_creds` sont le **snapshot** des credentials du profil actif
+    au moment de la création de la tâche : les passer garantit qu'une migration
+    reste liée au bon client même si le profil actif change (ou si la tâche
+    patiente dans la file du sémaphore). À défaut, le profil actif est utilisé.
     """
     async with _conversion_semaphore:
         await _execute_pipeline(
@@ -314,6 +320,8 @@ async def run_conversion_pipeline(
             min_ram_mb=min_ram_mb,
             disk_bus=disk_bus,
             os_type=os_type,
+            s3_creds=s3_creds,
+            ovh_creds=ovh_creds,
         )
 
 
@@ -325,6 +333,8 @@ async def _execute_pipeline(
     min_ram_mb: int = 0,
     disk_bus: str = "scsi",
     os_type: str = "linux",
+    s3_creds=None,
+    ovh_creds=None,
 ):
     """
     Pipeline complet de conversion exécuté en tâche de fond.
@@ -334,6 +344,8 @@ async def _execute_pipeline(
       2. Convertir en QCOW2 avec qemu-img
       3. Uploader vers Glance (OVH)
       4. Nettoyer les fichiers temporaires
+
+    `s3_creds` / `ovh_creds` : snapshot des credentials (cf. run_conversion_pipeline).
     """
     # Préparer les chemins temporaires
     work_dir = os.path.join(TEMP_DIR, task_id)
@@ -345,19 +357,30 @@ async def _execute_pipeline(
     qcow2_path = os.path.join(work_dir, qcow2_filename)
 
     try:
-        # ── Étape 0 : Vérifier que le fichier S3 existe ─────────
+        # ── Étape 0 : Existence + taille + espace disque AVANT téléchargement ──
+        # On vérifie l'espace disque à partir de la taille annoncée par S3, pour
+        # échouer immédiatement plutôt qu'après avoir rempli le disque avec un
+        # VMDK de plusieurs centaines de Go.
         _update_task(
             task_id,
             status=TaskStatus.DOWNLOADING,
             progress=2,
-            message=f"Vérification de l'existence de {filename} dans Object Storage…",
+            message=f"Vérification de {filename} dans Object Storage…",
         )
 
         loop = asyncio.get_event_loop()
-        await loop.run_in_executor(
+        head = await loop.run_in_executor(
             None,
-            lambda: s3_service.check_object_exists(s3_key),
+            lambda: s3_service.check_object_exists(s3_key, creds=s3_creds),
         )
+        expected_size = head.get("ContentLength", 0)
+
+        if expected_size and not _check_disk_space(expected_size):
+            raise RuntimeError(
+                f"Espace disque insuffisant pour la conversion. "
+                f"Fichier : {expected_size // (1024*1024)} Mo, "
+                f"espace nécessaire : ~{int(expected_size * 2.5) // (1024*1024)} Mo"
+            )
 
         # ── Étape 1 : Téléchargement depuis S3 ──────────────────
         _update_task(
@@ -384,35 +407,33 @@ async def _execute_pipeline(
                         f"/ {total // (1024*1024)} Mo",
             )
 
-        # Exécuter le téléchargement dans un thread pour ne pas bloquer
-        loop = asyncio.get_event_loop()
+        # Exécuter le téléchargement dans un thread pour ne pas bloquer.
+        # La taille est déjà connue (Étape 0) → on l'injecte pour éviter un
+        # head_object redondant.
         file_size = await loop.run_in_executor(
             None,
-            lambda: s3_service.download_from_s3(s3_key, vmdk_path, download_progress),
+            lambda: s3_service.download_from_s3(
+                s3_key, vmdk_path, download_progress,
+                creds=s3_creds, total_size=expected_size or None,
+            ),
         )
 
         # Mémoriser la taille source (rapport de migration)
         _update_task(task_id, source_size_bytes=file_size)
 
         # ── Empreinte d'intégrité du VMDK source (audit / non-altération) ──
-        _update_task(
-            task_id,
-            progress=37,
-            message="Calcul de l'empreinte SHA-256 du fichier source…",
-        )
-        source_sha256 = await loop.run_in_executor(
-            None, lambda: _compute_sha256(vmdk_path)
-        )
-        _update_task(task_id, source_sha256=source_sha256)
-        logger.info(f"SHA-256 source ({filename}) : {source_sha256}")
-
-        # Vérifier l'espace disque pour la conversion
-        if not _check_disk_space(file_size):
-            raise RuntimeError(
-                f"Espace disque insuffisant pour la conversion. "
-                f"Fichier : {file_size // (1024*1024)} Mo, "
-                f"espace nécessaire : ~{(file_size * 2.5) // (1024*1024)} Mo"
+        # Optionnelle : chaque empreinte impose une lecture complète du disque.
+        if settings.compute_checksums:
+            _update_task(
+                task_id,
+                progress=37,
+                message="Calcul de l'empreinte SHA-256 du fichier source…",
             )
+            source_sha256 = await loop.run_in_executor(
+                None, lambda: _compute_sha256(vmdk_path)
+            )
+            _update_task(task_id, source_sha256=source_sha256)
+            logger.info(f"SHA-256 source ({filename}) : {source_sha256}")
 
         # ── Étape 2 : Conversion VMDK → QCOW2 ──────────────────
         _update_task(
@@ -496,12 +517,13 @@ async def _execute_pipeline(
 
         # ── Empreinte d'intégrité du QCOW2 (après resize éventuel) ──
         # Calculée juste avant l'upload pour correspondre exactement à l'artefact
-        # importé dans Glance.
-        qcow2_sha256 = await loop.run_in_executor(
-            None, lambda: _compute_sha256(qcow2_path)
-        )
-        _update_task(task_id, qcow2_sha256=qcow2_sha256)
-        logger.info(f"SHA-256 QCOW2 ({qcow2_filename}) : {qcow2_sha256}")
+        # importé dans Glance. Optionnelle (cf. COMPUTE_CHECKSUMS).
+        if settings.compute_checksums:
+            qcow2_sha256 = await loop.run_in_executor(
+                None, lambda: _compute_sha256(qcow2_path)
+            )
+            _update_task(task_id, qcow2_sha256=qcow2_sha256)
+            logger.info(f"SHA-256 QCOW2 ({qcow2_filename}) : {qcow2_sha256}")
 
         # ── Étape 3 : Upload vers Glance (OVH) ─────────────────
         _update_task(
@@ -520,6 +542,7 @@ async def _execute_pipeline(
                 min_ram_mb=min_ram_mb,
                 disk_bus=disk_bus,
                 os_type=os_type,
+                creds=ovh_creds,
             ),
         )
 

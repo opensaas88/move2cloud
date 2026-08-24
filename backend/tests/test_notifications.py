@@ -146,3 +146,18 @@ def test_invalid_notify_on_rejected(client):
         "webhook_url": "", "notify_on": "bogus", "email_to": [],
     })
     assert res.status_code == 422
+
+
+def test_non_http_webhook_rejected_by_schema(client):
+    res = client.post("/api/settings/notifications", json={
+        "webhook_url": "file:///etc/passwd", "notify_on": "all", "email_to": [],
+    })
+    assert res.status_code == 422
+
+
+def test_send_webhook_refuses_non_http_scheme(monkeypatch):
+    # Défense en profondeur : une URL non http(s) (ex. via env) n'est pas appelée
+    monkeypatch.setattr(ns.requests, "post", lambda **k: pytest.fail("ne doit pas appeler"))
+    ns.set_runtime_config(webhook_url="ftp://example.com/x", notify_on="all")
+    result = ns.notify_task_finished(_task())
+    assert result["webhook"] is False

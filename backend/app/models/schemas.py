@@ -115,6 +115,15 @@ class NotificationConfig(BaseModel):
             raise ValueError(f"notify_on doit être l'un de {sorted(allowed)}")
         return value
 
+    @field_validator("webhook_url")
+    @classmethod
+    def _validate_webhook_url(cls, value: str) -> str:
+        """Restreint le webhook aux schémas http(s) (garde-fou anti-SSRF)."""
+        candidate = (value or "").strip()
+        if candidate and not candidate.startswith(("http://", "https://")):
+            raise ValueError("L'URL du webhook doit commencer par http:// ou https://")
+        return candidate
+
 
 class NotificationStatus(BaseModel):
     """État effectif des notifications (sans secrets SMTP)."""

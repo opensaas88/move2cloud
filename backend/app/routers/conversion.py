@@ -17,6 +17,11 @@ from app.services import conversion_service, glance_service, report_service
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/conversion", tags=["Conversion"])
 
+# Références fortes vers les tâches de fond en cours. `asyncio.create_task` ne
+# conserve qu'une référence faible : sans cela, une tâche encore en attente
+# (sémaphore) peut être ramassée par le GC et annulée silencieusement.
+_background_tasks: set = set()
+
 
 @router.post(
     "/start",
@@ -48,8 +53,15 @@ async def start_conversion(request: ConversionRequest):
             os_type=request.os_type,
         )
 
-        # Lancer le pipeline en arrière-plan (non-bloquant)
-        asyncio.create_task(
+        # Snapshot des credentials du profil actif AU MOMENT de la requête :
+        # la migration restera liée à ce client même si le profil actif change
+        # ou si la tâche patiente dans la file du sémaphore (isolation multi-tenant).
+        s3_creds = config_store.s3
+        ovh_creds = config_store.ovh
+
+        # Lancer le pipeline en arrière-plan (non-bloquant). On conserve une
+        # référence forte à la tâche pour éviter son annulation par le GC.
+        bg_task = asyncio.create_task(
             conversion_service.run_conversion_pipeline(
                 task_id=task.task_id,
                 s3_key=request.s3_key,
@@ -58,8 +70,12 @@ async def start_conversion(request: ConversionRequest):
                 min_ram_mb=request.min_ram_mb,
                 disk_bus=request.disk_bus,
                 os_type=request.os_type,
+                s3_creds=s3_creds,
+                ovh_creds=ovh_creds,
             )
         )
+        _background_tasks.add(bg_task)
+        bg_task.add_done_callback(_background_tasks.discard)
 
         logger.info(f"Tâche {task.task_id} lancée en arrière-plan")
         return task

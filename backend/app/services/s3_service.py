@@ -13,6 +13,7 @@ Endpoints OVHcloud S3 :
 
 import logging
 import math
+import threading
 
 import boto3
 from botocore.config import Config as BotoConfig
@@ -73,9 +74,13 @@ def _get_endpoint_url(creds: S3Credentials) -> str:
     return OVH_S3_ENDPOINTS.get(region, OVH_S3_ENDPOINTS["gra"])
 
 
-# Cache du client boto3 : recréer un client à chaque appel est coûteux
-# (nouvelle session). On le mémoïse tant que les credentials ne changent pas.
-_s3_client_cache: dict = {"signature": None, "client": None}
+# Cache des clients boto3, indexé par signature de credentials : recréer un
+# client à chaque appel est coûteux (nouvelle session). Un dict (plutôt qu'un
+# unique emplacement) évite que des migrations concurrentes de profils
+# différents ne se délogent mutuellement le client en cache. Protégé par un
+# verrou car construit depuis plusieurs threads (run_in_executor).
+_s3_client_cache: dict = {}
+_s3_client_lock = threading.Lock()
 
 
 def _s3_signature(creds: S3Credentials) -> tuple:
@@ -83,35 +88,45 @@ def _s3_signature(creds: S3Credentials) -> tuple:
     return (creds.access_key, creds.secret_key, creds.region, _get_endpoint_url(creds))
 
 
-def _get_s3_client():
+def _resolve_s3_creds(creds: S3Credentials | None) -> S3Credentials:
+    """Retourne les credentials fournies, sinon celles du profil actif."""
+    resolved = creds if creds is not None else config_store.s3
+    if resolved is None:
+        raise ValueError("Les credentials OVH Object Storage ne sont pas configurées.")
+    return resolved
+
+
+def _get_s3_client(creds: S3Credentials | None = None):
     """
     Retourne un client boto3 S3 configuré pour OVHcloud Object Storage.
-    Le client est mis en cache et réutilisé tant que les credentials sont
-    identiques ; il est reconstruit dès qu'elles changent.
-    Lève une ValueError si les credentials ne sont pas configurées.
+
+    Le client est mémoïsé par signature de credentials et réutilisé tant que
+    celles-ci ne changent pas. Passer `creds` explicitement (snapshot d'une
+    tâche) garantit qu'une migration reste liée au bon client même si le profil
+    actif change en cours de route. Sinon, le profil actif est utilisé.
+
+    Lève une ValueError si aucune credential n'est disponible.
     """
-    creds: S3Credentials = config_store.s3
-    if creds is None:
-        raise ValueError("Les credentials OVH Object Storage ne sont pas configurées.")
+    resolved = _resolve_s3_creds(creds)
+    signature = _s3_signature(resolved)
 
-    signature = _s3_signature(creds)
-    if _s3_client_cache["client"] is not None and _s3_client_cache["signature"] == signature:
-        return _s3_client_cache["client"]
+    with _s3_client_lock:
+        client = _s3_client_cache.get(signature)
+        if client is not None:
+            return client
 
-    endpoint_url = _get_endpoint_url(creds)
-    logger.info(f"Connexion S3 OVHcloud : {endpoint_url}")
-
-    client = boto3.client(
-        "s3",
-        aws_access_key_id=creds.access_key,
-        aws_secret_access_key=creds.secret_key,
-        endpoint_url=endpoint_url,
-        region_name=creds.region,
-        config=BotoConfig(signature_version="s3v4"),
-    )
-    _s3_client_cache["signature"] = signature
-    _s3_client_cache["client"] = client
-    return client
+        endpoint_url = _get_endpoint_url(resolved)
+        logger.info(f"Connexion S3 OVHcloud : {endpoint_url}")
+        client = boto3.client(
+            "s3",
+            aws_access_key_id=resolved.access_key,
+            aws_secret_access_key=resolved.secret_key,
+            endpoint_url=endpoint_url,
+            region_name=resolved.region,
+            config=BotoConfig(signature_version="s3v4"),
+        )
+        _s3_client_cache[signature] = client
+        return client
 
 
 def generate_presigned_put_url(filename: str, content_type: str = "application/octet-stream") -> dict:
@@ -262,10 +277,14 @@ def abort_multipart_upload(s3_key: str, upload_id: str):
 
 
 @transient_retry
-def check_object_exists(s3_key: str) -> dict:
+def check_object_exists(s3_key: str, creds: S3Credentials | None = None) -> dict:
     """
     Vérifie qu'un objet existe dans S3 et retourne ses métadonnées.
     Re-tenté automatiquement en cas d'erreur réseau transitoire.
+
+    Args:
+        s3_key: Clé de l'objet S3.
+        creds: Credentials à utiliser (snapshot de tâche) ; profil actif si None.
 
     Returns:
         dict avec ContentLength, ContentType, etc. (réponse head_object)
@@ -273,8 +292,9 @@ def check_object_exists(s3_key: str) -> dict:
     Raises:
         S3ObjectNotFoundError: Si l'objet n'existe pas
     """
-    client = _get_s3_client()
-    bucket = config_store.s3.bucket_name
+    resolved = _resolve_s3_creds(creds)
+    client = _get_s3_client(resolved)
+    bucket = resolved.bucket_name
 
     try:
         return client.head_object(Bucket=bucket, Key=s3_key)
@@ -284,7 +304,8 @@ def check_object_exists(s3_key: str) -> dict:
         raise
 
 
-def download_from_s3(s3_key: str, local_path: str, progress_callback=None):
+def download_from_s3(s3_key: str, local_path: str, progress_callback=None,
+                     creds: S3Credentials | None = None, total_size: int | None = None):
     """
     Télécharge un fichier S3 vers le système de fichiers local.
     Utilisé par le service de conversion pour récupérer le VMDK.
@@ -293,14 +314,19 @@ def download_from_s3(s3_key: str, local_path: str, progress_callback=None):
         s3_key: Clé de l'objet S3
         local_path: Chemin de destination local
         progress_callback: Fonction optionnelle appelée avec (bytes_transferred)
+        creds: Credentials à utiliser (snapshot de tâche) ; profil actif si None.
+        total_size: Taille connue (octets). Si fournie, évite un head_object
+            redondant (l'appelant l'a déjà obtenue).
     """
-    client = _get_s3_client()
-    bucket = config_store.s3.bucket_name
+    resolved = _resolve_s3_creds(creds)
+    client = _get_s3_client(resolved)
+    bucket = resolved.bucket_name
 
     try:
-        # Vérifier l'existence et récupérer la taille pour le suivi de progression
-        head = check_object_exists(s3_key)
-        total_size = head["ContentLength"]
+        # Récupérer la taille (pour la progression) si l'appelant ne l'a pas déjà.
+        if total_size is None:
+            head = check_object_exists(s3_key, creds=resolved)
+            total_size = head["ContentLength"]
         logger.info(f"Téléchargement de ovh-s3://{bucket}/{s3_key} ({total_size} octets)")
 
         # Callback pour boto3 (reçoit le nombre d'octets transférés)
@@ -333,22 +359,24 @@ def download_from_s3(s3_key: str, local_path: str, progress_callback=None):
 
 @transient_retry
 def list_vmdk_objects() -> list[dict]:
-    """Liste les fichiers VMDK présents dans le bucket S3."""
+    """
+    Liste les fichiers VMDK présents dans le bucket S3.
+    Paginé : ne tronque pas silencieusement au-delà de 1000 objets.
+    """
     client = _get_s3_client()
     bucket = config_store.s3.bucket_name
 
     try:
-        response = client.list_objects_v2(
-            Bucket=bucket, Prefix="vmdk-uploads/"
-        )
         objects = []
-        for obj in response.get("Contents", []):
-            if obj["Key"].lower().endswith(".vmdk"):
-                objects.append({
-                    "key": obj["Key"],
-                    "size": obj["Size"],
-                    "last_modified": obj["LastModified"].isoformat(),
-                })
+        paginator = client.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=bucket, Prefix="vmdk-uploads/"):
+            for obj in page.get("Contents", []):
+                if obj["Key"].lower().endswith(".vmdk"):
+                    objects.append({
+                        "key": obj["Key"],
+                        "size": obj["Size"],
+                        "last_modified": obj["LastModified"].isoformat(),
+                    })
         return objects
 
     except ClientError as e:
@@ -384,8 +412,15 @@ def cleanup_orphan_multipart_uploads(older_than_hours: int = 24) -> dict:
 
     inspected, aborted = 0, 0
     try:
-        response = client.list_multipart_uploads(Bucket=bucket)
-        for upload in response.get("Uploads", []):
+        # Paginé : un bucket avec > 1000 uploads orphelins était tronqué,
+        # laissant l'excédent non annulé (et donc facturé).
+        paginator = client.get_paginator("list_multipart_uploads")
+        uploads = (
+            upload
+            for page in paginator.paginate(Bucket=bucket)
+            for upload in page.get("Uploads", [])
+        )
+        for upload in uploads:
             inspected += 1
             initiated = upload.get("Initiated")
             # Normaliser en aware-datetime pour la comparaison

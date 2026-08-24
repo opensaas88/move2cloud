@@ -22,6 +22,13 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 > serveur, **tests** (pytest + vitest), **CI** GitHub Actions, lockfile, pre-commit.
 > Détails ci-dessous (items marqués ✅).
 >
+> ✅ **Déjà implémentés — lot « MSP / souveraineté »** : **auth GitHub OAuth2**,
+> **bandeau souveraineté** + **rapport de migration** HTML (résidence UE),
+> **estimation coût/flavor + ETA**, **migration par lot** (multi-VM) + tableau de
+> bord, **intégrité SHA-256** source/QCOW2, **notifications de fin** (webhook
+> Slack/Teams + e-mail SMTP), **profils clients multi-tenant** (cloisonnement des
+> credentials). Pistes de suite dans la section **§7 Évolutions à venir**.
+>
 > ⏳ **Reportés (ré-architecture, hors périmètre d'une itération sûre)** :
 > file de tâches distribuée **Celery/Redis** + persistance (P1, §4) — remplacerait
 > le modèle in-memory actuel qui fonctionne ; **conversion en streaming** sans
@@ -42,10 +49,11 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 - **Emplacement** : `backend/app/main.py`.
 - **Proposition** : lire les origines depuis l'environnement (`CORS_ORIGINS`), valeurs par défaut pour le dev.
 
-### P2 — Stockage des credentials
+### P2 — Stockage des credentials ✅ *partiel (cloisonnement par profil)*
 - **Problème** : credentials S3/OpenStack stockés **en clair, en mémoire, partagés globalement** (singleton `ConfigStore`). Pas de cloisonnement multi-utilisateur.
 - **Emplacement** : `backend/app/config.py`.
-- **Proposition** : à terme, secret manager (HashiCorp Vault / OVH KMS) ; a minima, scoper la config par session/token et ne jamais logger d'éléments sensibles.
+- **Fait** : `ConfigStore` refactoré en **registre de profils clients** (multi-tenant MSP) — chaque client a son propre couple S3 + OpenStack, sélectionnable via `/api/settings/profiles`. Les credentials ne sont plus mélangés dans un blob global.
+- **Reste à faire** : (1) secret manager (HashiCorp Vault / OVH KMS) au lieu de la mémoire ; (2) **isolation stricte par tâche** — snapshot des credentials à la création de la tâche pour que changer de profil actif n'affecte pas une migration en cours (cf. §7).
 
 ### P2 — Authentification de l'application ✅ *implémenté*
 - **Problème** : aucune authentification ; toute personne accédant à l'URL peut piloter des migrations.
@@ -176,6 +184,39 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 
 ### P3 — Pré-commit ✅ *implémenté*
 - **Proposition** : hooks `pre-commit` (ruff, black/prettier, end-of-file-fixer) pour homogénéiser le style.
+
+---
+
+## 7. Évolutions à venir 🔭
+
+Pistes issues des derniers lots (MSP / souveraineté), priorisées.
+
+### P1 — Vérification d'intégrité **post-import**
+- **Contexte** : on calcule aujourd'hui le SHA-256 du QCOW2 **avant** l'upload Glance, mais on ne le **re-vérifie pas** côté OVH.
+- **Emplacement** : `services/conversion_service.py`, `services/glance_service.py`.
+- **Proposition** : après l'import, récupérer le `checksum`/`os_hash_value` exposé par Glance et le comparer à l'empreinte locale ; marquer la tâche `integrity_verified` et l'afficher dans le rapport. Preuve de bout-en-bout.
+
+### P1 — Isolation stricte des credentials par tâche (multi-tenant)
+- **Contexte** : le cloisonnement repose sur un **profil actif** global. Changer de profil pendant qu'une migration tourne réoriente les appels S3/Glance vers le nouveau profil.
+- **Emplacement** : `services/conversion_service.py`, `services/s3_service.py`, `services/glance_service.py`.
+- **Proposition** : **capturer un snapshot** des credentials du profil à la création de la tâche et le passer explicitement aux services (au lieu de lire `config_store` globalement), pour des migrations concurrentes multi-clients réellement isolées.
+
+### P2 — Durcir le webhook de notification (SSRF)
+- **Contexte** : `NOTIFY_WEBHOOK_URL` est librement configurable via l'API ; le serveur émet une requête sortante vers cette URL (vecteur SSRF potentiel).
+- **Emplacement** : `services/notification_service.py`.
+- **Proposition** : restreindre au schéma `https` (fait a minima : validation du schéma), puis **liste blanche** de domaines et/ou blocage des IP privées/loopback en production.
+
+### P2 — Vérification d'intégrité de bout en bout de l'upload S3
+- **Proposition** : fournir le `Content-MD5`/checksum par partie au multipart et vérifier l'ETag agrégé, pour détecter une corruption pendant le transfert navigateur → Object Storage.
+
+### P3 — Reprise d'upload après coupure
+- **Proposition** : persister l'`upload_id` + les parties déjà confirmées (localStorage) pour **reprendre** un gros transfert interrompu au lieu de tout renvoyer.
+
+### P3 — Coût & notifications enrichis
+- **Proposition** : intégrer la **grille tarifaire réelle** OVH (API catalogue) plutôt qu'une estimation, et ajouter des canaux de notification (SMS, PagerDuty) + un récapitulatif de **lot** (n succès / n échecs) en une seule notification.
+
+### P3 — File de tâches distribuée & persistance
+- Voir §4 P1 (Celery/Redis + PostgreSQL) — prérequis d'un vrai passage en production multi-workers avec reprise sur redémarrage.
 
 ---
 

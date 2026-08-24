@@ -16,6 +16,8 @@ from app.models.schemas import (
     ProfileRequest,
     ProfileSummary,
     S3Credentials,
+    TaskInfo,
+    TaskStatus,
 )
 from app.services import glance_service, notification_service, s3_service
 
@@ -151,8 +153,6 @@ async def test_notifications():
     Envoie une notification de test sur les canaux configurés.
     Utile pour valider un webhook Slack/Teams sans lancer de migration réelle.
     """
-    from app.models.schemas import TaskInfo, TaskStatus
-
     sample = TaskInfo(
         task_id="test1234",
         status=TaskStatus.COMPLETED,

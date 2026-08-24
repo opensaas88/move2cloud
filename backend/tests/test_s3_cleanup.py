@@ -5,13 +5,23 @@ from datetime import datetime, timedelta, timezone
 import app.services.s3_service as s3_service
 
 
+class _FakePaginator:
+    """Imite botocore paginator : une seule page contenant tous les uploads."""
+
+    def __init__(self, uploads):
+        self._uploads = uploads
+
+    def paginate(self, **kwargs):
+        yield {"Uploads": self._uploads}
+
+
 class _FakeS3Client:
     def __init__(self, uploads):
         self._uploads = uploads
         self.aborted = []
 
-    def list_multipart_uploads(self, Bucket):
-        return {"Uploads": self._uploads}
+    def get_paginator(self, operation_name):
+        return _FakePaginator(self._uploads)
 
     def abort_multipart_upload(self, Bucket, Key, UploadId):
         self.aborted.append((Key, UploadId))

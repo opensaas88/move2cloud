@@ -196,6 +196,11 @@ def _send_webhook(task: TaskInfo) -> bool:
     url = _webhook_url()
     if not url:
         return False
+    # Garde-fou anti-SSRF : n'émettre que vers des URLs http(s). Pour un
+    # durcissement en production, restreindre à une liste blanche de domaines.
+    if not url.startswith(("http://", "https://")):
+        logger.warning("URL de webhook ignorée (schéma non http/https)")
+        return False
     kind = detect_webhook_kind(url)
     payload = build_webhook_payload(task, kind)
     try:

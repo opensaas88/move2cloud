@@ -12,6 +12,7 @@ Propriétés critiques pour OVH :
 
 import logging
 import os
+import threading
 
 import openstack
 import requests
@@ -45,9 +46,13 @@ transient_retry = retry(
 )
 
 
-# Cache de la connexion OpenStack : éviter de ré-authentifier (Keystone) à
-# chaque appel. La connexion gère elle-même le rafraîchissement du token expiré.
-_openstack_conn_cache: dict = {"signature": None, "conn": None}
+# Cache des connexions OpenStack, indexé par signature de credentials : éviter
+# de ré-authentifier (Keystone) à chaque appel. Un dict (plutôt qu'un unique
+# emplacement) évite que des migrations concurrentes de profils différents ne se
+# délogent mutuellement la connexion. Protégé par un verrou (construction depuis
+# plusieurs threads via run_in_executor).
+_openstack_conn_cache: dict = {}
+_openstack_conn_lock = threading.Lock()
 
 
 def _ovh_signature(creds: OVHCredentials) -> tuple:
@@ -58,40 +63,45 @@ def _ovh_signature(creds: OVHCredentials) -> tuple:
     )
 
 
-def _get_openstack_connection():
+def _get_openstack_connection(creds: OVHCredentials | None = None):
     """
-    Retourne une connexion OpenStack à partir des credentials OVH stockées.
-    La connexion est mise en cache et réutilisée tant que les credentials sont
-    identiques (le token Keystone est rafraîchi automatiquement par le SDK).
+    Retourne une connexion OpenStack à partir des credentials OVH.
+
+    La connexion est mémoïsée par signature de credentials et réutilisée tant
+    qu'elles ne changent pas (le token Keystone est rafraîchi automatiquement par
+    le SDK). Passer `creds` explicitement (snapshot d'une tâche) garantit qu'une
+    migration reste liée au bon projet même si le profil actif change en cours de
+    route. Sinon, le profil actif est utilisé.
     """
-    creds: OVHCredentials = config_store.ovh
-    if creds is None:
+    resolved = creds if creds is not None else config_store.ovh
+    if resolved is None:
         raise ValueError("Les credentials OVH ne sont pas configurées.")
 
-    signature = _ovh_signature(creds)
-    if _openstack_conn_cache["conn"] is not None and _openstack_conn_cache["signature"] == signature:
-        return _openstack_conn_cache["conn"]
+    signature = _ovh_signature(resolved)
+    with _openstack_conn_lock:
+        conn = _openstack_conn_cache.get(signature)
+        if conn is not None:
+            return conn
 
-    try:
-        conn = openstack.connect(
-            auth_url=creds.auth_url,
-            project_id=creds.project_id,
-            username=creds.username,
-            password=creds.password,
-            user_domain_name=creds.user_domain_name,
-            region_name=creds.region,
-            # Désactiver la découverte automatique des services
-            # pour éviter les timeouts sur certains endpoints OVH
-            identity_api_version="3",
-        )
-        logger.info(f"Connexion OpenStack établie (région: {creds.region})")
-        _openstack_conn_cache["signature"] = signature
-        _openstack_conn_cache["conn"] = conn
-        return conn
+        try:
+            conn = openstack.connect(
+                auth_url=resolved.auth_url,
+                project_id=resolved.project_id,
+                username=resolved.username,
+                password=resolved.password,
+                user_domain_name=resolved.user_domain_name,
+                region_name=resolved.region,
+                # Désactiver la découverte automatique des services
+                # pour éviter les timeouts sur certains endpoints OVH
+                identity_api_version="3",
+            )
+            logger.info(f"Connexion OpenStack établie (région: {resolved.region})")
+            _openstack_conn_cache[signature] = conn
+            return conn
 
-    except SDKException as e:
-        logger.error(f"Erreur connexion OpenStack : {e}")
-        raise
+        except SDKException as e:
+            logger.error(f"Erreur connexion OpenStack : {e}")
+            raise
 
 
 def upload_to_glance(
@@ -102,6 +112,7 @@ def upload_to_glance(
     disk_bus: str = "scsi",
     os_type: str = "linux",
     progress_callback=None,
+    creds: OVHCredentials | None = None,
 ) -> str:
     """
     Crée une image dans Glance et upload le fichier QCOW2.
@@ -113,11 +124,12 @@ def upload_to_glance(
         min_ram_mb: RAM minimale (Mo)
         disk_bus: Bus disque (ide ou scsi)
         progress_callback: Fonction optionnelle (bytes_sent, total)
+        creds: Credentials OVH à utiliser (snapshot de tâche) ; profil actif si None.
 
     Returns:
         L'ID de l'image Glance créée
     """
-    conn = _get_openstack_connection()
+    conn = _get_openstack_connection(creds)
 
     try:
         # Étape 1 : Créer l'entrée image dans Glance (sans données)

@@ -74,6 +74,11 @@ class Settings(BaseSettings):
     # Taille maximale acceptée pour un upload VMDK (Go) — validation serveur.
     max_upload_size_gb: int = 500
 
+    # Calcul des empreintes SHA-256 (source + QCOW2) pour l'audit d'intégrité.
+    # Chaque empreinte impose une lecture complète du disque : désactivable
+    # (COMPUTE_CHECKSUMS=false) pour accélérer les migrations de très gros VMDK.
+    compute_checksums: bool = True
+
     # ── Notifications de fin de migration ──
     # Webhook HTTP appelé lorsqu'une tâche atteint un état terminal. Le format
     # (Slack / Microsoft Teams / JSON générique) est détecté depuis l'URL.
