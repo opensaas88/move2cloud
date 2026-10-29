@@ -38,6 +38,7 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 > **taille/MD5/SHA-512** dans Glance, validation stricte des requêtes.
 > ✅ **Explorateur de buckets** (VMware / Proxmox) + endpoint de **pré-vérification**.
 > ✅ **Archives OVA et sauvegardes vzdump** (lecteur VMA intégré, manifeste / MD5 vérifiés).
+> ✅ **Préparation de l'invité par virt-v2v** (pilotes VirtIO Windows, adaptation Linux).
 > Pistes : migration des **disques secondaires** en volumes Block Storage (Cinder),
 > restauration depuis **Proxmox Backup Server**, inspection
 > invitée via **libguestfs** (`virt-inspector` : OS, pilotes virtio, fstab),

@@ -28,3 +28,6 @@ Thumbs.db
 *.vmdk
 *.qcow2
 .coverage
+
+# Dépendances virt-v2v téléchargées (scripts/fetch-v2v-tools.sh)
+v2v-tools/

@@ -36,6 +36,7 @@ from app.models.schemas import (
     CompatibilityReport,
     DiskBus,
     FirmwareType,
+    GuestPreparation,
     OSType,
     SourceFormat,
     TaskInfo,
@@ -51,10 +52,14 @@ from app.services import (
     notification_service,
     s3_service,
 )
+from app.services import guest_preparation as guest_prep
 from app.services.disk_inspection import GIB
 from app.services.s3_service import S3ObjectNotFoundError
 
 logger = logging.getLogger(__name__)
+
+# Sous-répertoire de travail des sorties virt-v2v.
+_V2V_DIR = "v2v"
 
 # ──────────────────────────────────────────────
 #  Registre des tâches en mémoire
@@ -340,6 +345,9 @@ class _PipelineContext:
     virtual_size: int = 0
     firmware: FirmwareType = FirmwareType.BIOS
     archive_format: Optional[SourceFormat] = None  # OVA / VZDUMP une fois le disque extrait
+    guest_preparation: GuestPreparation = GuestPreparation.AUTO
+    prepare_guest: bool = False  # virt-v2v planifié (décidé au pré-vol)
+    v2v_caps: Optional[guest_prep.V2vCapabilities] = None
 
 
 def _build_context(task_id: str, s3_key: str, image_name: str, **options) -> _PipelineContext:
@@ -359,6 +367,7 @@ def _build_context(task_id: str, s3_key: str, image_name: str, **options) -> _Pi
         disk_bus=DiskBus(options.get("disk_bus", DiskBus.SCSI)),
         os_type=OSType(options.get("os_type", OSType.LINUX)),
         requested_firmware=FirmwareType(options.get("firmware", FirmwareType.AUTO)),
+        guest_preparation=GuestPreparation(options.get("guest_preparation", GuestPreparation.AUTO)),
         s3_creds=options.get("s3_creds"), ovh_creds=options.get("ovh_creds"),
         source_format=source_format, work_dir=work_dir, filename=filename,
         source_path=os.path.join(work_dir, filename),
@@ -475,6 +484,15 @@ async def _step_preflight(ctx: _PipelineContext) -> None:
     if preflight.errors:
         ctx.report = preflight
         _fail_if_incompatible(ctx)
+
+    # Préparation de l'invité (virt-v2v) : décidée et vérifiée avant le
+    # téléchargement — une dépendance manquante en mode forcé échoue tout de suite.
+    ctx.v2v_caps = await _run_blocking(guest_prep.capabilities)
+    ctx.prepare_guest = guest_prep.plan_preparation(
+        ctx.guest_preparation, ctx.os_type, ctx.v2v_caps, ctx.report
+    )
+    _update_task(ctx.task_id, guest_preparation="virt-v2v" if ctx.prepare_guest else "none")
+    _fail_if_incompatible(ctx)
 
 
 def _fmt_eta(seconds: float) -> str:
@@ -629,6 +647,41 @@ async def _step_inspect_source(ctx: _PipelineContext) -> None:
     _fail_if_incompatible(ctx)
 
 
+async def _step_prepare_guest(ctx: _PipelineContext) -> None:
+    """
+    Étape 1c — Préparation de l'invité par virt-v2v (pilotes VirtIO, KVM).
+
+    Le disque préparé (QCOW2) remplace la source pour la suite du pipeline ;
+    le bus disque et le firmware configurés par virt-v2v sont repris pour les
+    propriétés Glance (cf. `guest_preparation`).
+    """
+    if not ctx.prepare_guest:
+        return
+    _update_task(ctx.task_id, status=TaskStatus.CONVERTING, progress=40,
+                 message="Préparation de l'invité pour KVM (virt-v2v)…")
+
+    def on_stage(stage: str) -> None:
+        _update_task(ctx.task_id, message=f"virt-v2v : {stage}")
+
+    try:
+        result = await _run_blocking(
+            guest_prep.run_virt_v2v, ctx.source_path, ctx.source_format,
+            os.path.join(ctx.work_dir, _V2V_DIR), "guest", ctx.disk_bus, ctx.v2v_caps, ctx.report, on_stage,
+        )
+    except guest_prep.GuestPreparationError:
+        _fail_if_incompatible(ctx)
+        raise
+
+    _cleanup_files(ctx.source_path)
+    ctx.source_path, ctx.source_format = result.path, SourceFormat.QCOW2
+    if result.disk_bus:
+        ctx.disk_bus = result.disk_bus
+    if result.firmware and ctx.requested_firmware == FirmwareType.AUTO:
+        ctx.requested_firmware = result.firmware
+    _update_task(ctx.task_id, disk_bus=ctx.disk_bus.value)
+    _publish_report(ctx)
+
+
 async def _step_convert(ctx: _PipelineContext) -> None:
     """Étape 2 — Conversion en QCOW2, vérification bit à bit, contrôle de la sortie."""
     _update_task(ctx.task_id, status=TaskStatus.CONVERTING, progress=40,
@@ -740,6 +793,7 @@ async def run_conversion_pipeline(
     s3_creds=None,
     ovh_creds=None,
     firmware: str = "auto",
+    guest_preparation: str = "auto",
 ):
     """
     Point d'entrée de la conversion (à lancer via asyncio.create_task()).
@@ -765,6 +819,7 @@ async def run_conversion_pipeline(
             s3_creds=s3_creds,
             ovh_creds=ovh_creds,
             firmware=firmware,
+            guest_preparation=guest_preparation,
         )
 
 
@@ -798,6 +853,7 @@ async def _execute_pipeline(task_id: str, s3_key: str, image_name: str, **option
         await _step_download(ctx)
         await _step_extract_archive(ctx)
         await _step_inspect_source(ctx)
+        await _step_prepare_guest(ctx)
         await _step_convert(ctx)
         await _step_prepare_boot(ctx)
         glance_image_id = await _step_upload(ctx)
@@ -831,6 +887,8 @@ async def _execute_pipeline(task_id: str, s3_key: str, image_name: str, **option
     finally:
         # Nettoyage systématique des fichiers temporaires
         _cleanup_files(ctx.source_path, ctx.qcow2_path)
+        # Sorties virt-v2v (disque préparé, description, journal)
+        shutil.rmtree(os.path.join(ctx.work_dir, _V2V_DIR), ignore_errors=True)
         # Supprimer le répertoire de travail s'il est vide
         try:
             if os.path.exists(ctx.work_dir):
@@ -866,6 +924,7 @@ def create_conversion_task(
     os_type: str = "linux",
     firmware: str = "auto",
     bucket: Optional[str] = None,
+    guest_preparation: str = "auto",
 ) -> TaskInfo:
     """
     Crée une nouvelle tâche de conversion et retourne ses informations.
@@ -908,6 +967,7 @@ def create_conversion_task(
         disk_bus=getattr(disk_bus, "value", disk_bus),
         os_type=getattr(os_type, "value", os_type),
         firmware=getattr(firmware, "value", firmware),
+        guest_preparation=getattr(guest_preparation, "value", guest_preparation),
         source_format=source_format,
         bucket=bucket or (config_store.s3.bucket_name if config_store.s3 else None),
         source_platform=catalog_entry.platform.value if catalog_entry else None,

@@ -22,6 +22,15 @@ services:
       # Volume pour les fichiers temporaires (VMDK, QCOW2)
       # Utiliser un volume Docker pour de meilleures performances I/O
       - conversion-data:/tmp/cloud-migration
+      # Préparation Windows par virt-v2v : pilotes virtio-win + rhsrvany.exe
+      # (récupérés par ./scripts/fetch-v2v-tools.sh)
+      - ./v2v-tools/virtio-win:/usr/share/virtio-win:ro
+      - ./v2v-tools/virt-tools:/usr/share/virt-tools:ro
+    # Accélération KVM pour virt-v2v (fortement recommandée : sans elle,
+    # l'appliance libguestfs tourne en émulation, plusieurs fois plus lente).
+    # Décommenter si l'hôte expose /dev/kvm :
+    # devices:
+    #   - /dev/kvm:/dev/kvm
     # Augmenter la mémoire partagée pour les gros fichiers
     shm_size: "2gb"
     restart: unless-stopped

@@ -147,8 +147,9 @@ export const getUploadConfig = () =>
  * Lancer une migration (source .vmdk ou .qcow2 → Glance).
  * @param {string} firmware - 'auto' (détection BIOS/UEFI), 'bios' ou 'uefi'
  * @param {string|null} bucket - bucket source (null = bucket configuré)
+ * @param {string} guestPreparation - 'auto' (virt-v2v pour Windows), 'virt-v2v' ou 'none'
  */
-export const startConversion = (s3Key, imageName, minDiskGb = 0, minRamMb = 0, diskBus = 'scsi', osType = 'linux', firmware = 'auto', bucket = null) =>
+export const startConversion = (s3Key, imageName, minDiskGb = 0, minRamMb = 0, diskBus = 'scsi', osType = 'linux', firmware = 'auto', bucket = null, guestPreparation = 'auto') =>
   api.post('/conversion/start', {
     s3_key: s3Key,
     image_name: imageName,
@@ -157,8 +158,12 @@ export const startConversion = (s3Key, imageName, minDiskGb = 0, minRamMb = 0, d
     disk_bus: diskBus,
     os_type: osType,
     firmware,
+    guest_preparation: guestPreparation,
     ...(bucket ? { bucket } : {}),
   })
+
+/** Capacités du serveur pour la préparation de l'invité (virt-v2v, virtio-win…) */
+export const getCapabilities = () => api.get('/conversion/capabilities')
 
 // ──────────────────────────────────────────────
 //  Explorateur de buckets (images VMware / Proxmox)

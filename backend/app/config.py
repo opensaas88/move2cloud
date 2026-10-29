@@ -123,6 +123,19 @@ class Settings(BaseSettings):
     # Délai max (s) d'attente du passage de l'image Glance à l'état `active`.
     glance_active_timeout_seconds: int = 600
 
+    # ── Préparation de l'invité (virt-v2v) ──
+    # Binaire virt-v2v (paquet virt-v2v, nécessite libguestfs).
+    virt_v2v_binary: str = "virt-v2v"
+    # Pilotes VirtIO pour Windows : ISO virtio-win ou répertoire extrait.
+    # Vide = emplacements standard (/usr/share/virtio-win[/virtio-win.iso]).
+    virtio_win: str = ""
+    # Répertoire contenant rhsrvany.exe (scripts de premier démarrage Windows).
+    virt_tools_dir: str = "/usr/share/virt-tools"
+    # Backend libguestfs : « direct » (qemu lancé directement, sans libvirtd).
+    libguestfs_backend: str = "direct"
+    # Délai max (s) d'une préparation virt-v2v (émulation sans KVM : lente).
+    v2v_timeout_seconds: int = 4 * 3600
+
     # Origines autorisées pour le CORS (backend FastAPI + bucket Object Storage).
     # NoDecode : on désactive le décodage JSON automatique de pydantic-settings
     # pour pouvoir fournir une liste CSV (`a,b,c`) via l'environnement.

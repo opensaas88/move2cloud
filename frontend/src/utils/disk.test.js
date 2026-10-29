@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   DISK_ACCEPT, diskFormatOf, stripDiskExtension, validateDiskFileName, summarizeChecks,
-  breadcrumbs, folderLabel, selectionId, PLATFORMS,
+  breadcrumbs, folderLabel, selectionId, PLATFORMS, guestPreparationOutcome,
 } from './disk'
 
 describe('diskFormatOf', () => {
@@ -85,5 +85,21 @@ describe('explorateur de buckets', () => {
   })
   it('connaît les plateformes', () => {
     expect(Object.keys(PLATFORMS)).toEqual(['vmware', 'proxmox', 'kvm'])
+  })
+})
+
+describe('guestPreparationOutcome', () => {
+  const ready = { available: true, windows_ready: true }
+  const linuxOnly = { available: true, windows_ready: false }
+  it('prépare Windows automatiquement quand le serveur est prêt', () => {
+    expect(guestPreparationOutcome('auto', 'windows', ready)).toBe('yes')
+    expect(guestPreparationOutcome('auto', 'linux', ready)).toBe('no')
+    expect(guestPreparationOutcome('auto', 'windows', linuxOnly)).toBe('no')
+  })
+  it('signale un forçage impossible', () => {
+    expect(guestPreparationOutcome('virt-v2v', 'windows', linuxOnly)).toBe('unavailable')
+    expect(guestPreparationOutcome('virt-v2v', 'linux', linuxOnly)).toBe('yes')
+    expect(guestPreparationOutcome('virt-v2v', 'linux', null)).toBe('unavailable')
+    expect(guestPreparationOutcome('none', 'windows', ready)).toBe('no')
   })
 })

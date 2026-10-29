@@ -8,6 +8,7 @@
 
 - 🖥️ **Upload direct navigateur → Object Storage** via URLs pré-signées (PUT simple < 5 Go, multipart parallélisé au-delà), avec **régénération des URLs** expirées et **annulation** d'upload.
 - 🗂️ **Explorateur de buckets** : parcourir les buckets du compte Object Storage (dossiers ou recherche récursive), repérer les images **VMware** (`.vmdk`) et **Proxmox / KVM** (`.qcow2`), les **pré-vérifier** sans téléchargement puis migrer la sélection (multi-buckets) — cf. [§ Explorateur](#explorateur-de-buckets-vmware--proxmox).
+- 🪟 **Préparation automatique de l'invité avec virt-v2v** : injection des pilotes VirtIO Windows (viostor/vioscsi, NetKVM), adaptation Linux (initramfs virtio), retrait de VMware Tools — évite `INACCESSIBLE_BOOT_DEVICE` / `0xc0000225` au premier démarrage sur OVHcloud — cf. [§ virt-v2v](#préparation-de-linvité-virt-v2v).
 - 📦 **Archives de VM** : **OVA** VMware (descripteur OVF + manifeste) et **sauvegardes Proxmox vzdump** (`.vma`, `.vma.zst`, `.vma.gz`, `.vma.lzo`) — le disque de démarrage est extrait (intégrité vérifiée) et la configuration de la VM (OS, firmware, vCPU/RAM) sert de garde-fou — cf. [§ Archives](#archives-ova-et-sauvegardes-vzdump).
 - 💽 **Deux formats source au choix : VMDK (VMware) ou QCOW2** — le format est déduit de l'extension puis **vérifié sur le contenu réel** du fichier.
 - 🧪 **Contrôles de compatibilité** bloquants/non bloquants (signature, sous-format VMDK, backing file, chiffrement, corruption, firmware BIOS/UEFI, pilotes VirtIO, dimensionnement) — cf. [§ Compatibilité](#compatibilité-des-images-source).
@@ -152,6 +153,7 @@ cloud-migration-app-vmware-openstack/
 │   │       ├── conversion_service.py # Pipeline VMDK/QCOW2 → QCOW2 → Glance (+ SHA-256)
 │   │       ├── disk_inspection.py # Contrôles de compatibilité (en-têtes, qemu-img, MBR/GPT)
 │   │       ├── archive_extraction.py # Extraction OVA (OVF/manifeste) et vzdump (lecteur VMA)
+│   │       ├── guest_preparation.py # Préparation de l'invité par virt-v2v (pilotes VirtIO)
 │   │       ├── image_catalog.py # Explorateur de buckets (classification VMware / Proxmox)
 │   │       ├── report_service.py # Rapport de migration HTML (souveraineté)
 │   │       └── notification_service.py # Notifications webhook / e-mail
@@ -189,6 +191,45 @@ cloud-migration-app-vmware-openstack/
 2. **Uploader** un fichier `.vmdk` ou `.qcow2` (drag & drop ou sélection) → envoi direct vers Object Storage (PUT simple < 5 Go, multipart au-delà).
 3. **Convertir & Importer** → le backend contrôle l'image (pré-vol sur l'en-tête, puis contrôles complets), la convertit en QCOW2 normalisé (compressé), vérifie la conversion bit à bit, détecte le firmware (BIOS/UEFI), ajuste la taille virtuelle si c'est sûr, puis l'importe dans Glance et vérifie son intégrité.
 4. **Consulter** les contrôles de compatibilité dans la carte de la tâche (ou le rapport HTML) puis **vérifier** l'image dans votre console OVHcloud Public Cloud.
+
+---
+
+## Préparation de l'invité (virt-v2v)
+
+Une VM venant de VMware (ou d'un KVM sans pilotes VirtIO) ne trouve pas son disque
+au démarrage sur le bus VirtIO d'OVHcloud : Windows affiche `0xc0000225` ou
+`INACCESSIBLE_BOOT_DEVICE`. L'option **« Préparation de l'invité »** confie le disque
+à [virt-v2v](https://libguestfs.org/virt-v2v.1.html) avant la conversion finale :
+
+| Mode | Comportement |
+|------|--------------|
+| `auto` (défaut) | virt-v2v pour les VM **Windows** si les dépendances sont présentes ; sinon avertissement et import sans préparation |
+| `virt-v2v` | toujours (Windows **et** Linux) ; dépendance manquante → refus immédiat (HTTP 400 / contrôle bloquant avant téléchargement) |
+| `none` | disque importé tel quel |
+
+Ce que fait virt-v2v : inspection de l'OS, installation des pilotes VirtIO Windows
+(déclarés pilotes de démarrage dans le registre), qemu-guest-agent au premier démarrage,
+désinstallation de VMware Tools ; pour Linux, initramfs avec modules virtio, fstab/grub.
+L'application reprend ensuite **le bus disque, le firmware et la carte réseau configurés
+par virt-v2v** (description libvirt produite) pour les propriétés Glance — par exemple
+repli sur `ide` si aucun pilote n'a pu être installé. Le disque étant volontairement
+modifié, la vérification bit à bit porte sur l'image préparée → QCOW2 final.
+Le journal de virt-v2v (étapes, avertissements, messages) est repris dans la tâche et le rapport.
+
+**Installation** (image Docker, `WITH_V2V=true` par défaut) :
+
+```bash
+./scripts/fetch-v2v-tools.sh        # virtio-win.iso + rhsrvany.exe → ./v2v-tools/
+docker compose up -d --build backend
+curl -s localhost:8000/api/conversion/capabilities   # windows_ready: true attendu
+```
+
+- **KVM** : décommentez `devices: /dev/kvm` dans `docker-compose.yml` si l'hôte l'expose ;
+  sans KVM, l'appliance libguestfs tourne en émulation (≈ 3 min pour un petit Linux, bien plus pour Windows).
+- Sans Docker : paquets `virt-v2v libguestfs-tools` + un noyau lisible dans `/boot`,
+  `VIRTIO_WIN` et `VIRT_TOOLS_DIR` dans `backend/.env`.
+- virt-v2v ≥ 2.3 requis pour préparer Windows au bus **virtio-scsi** (`--block-driver`) ;
+  avec une version antérieure (Debian 12 : 2.2), le bus `virtio` (virtio-blk) est retenu.
 
 ---
 
@@ -335,6 +376,7 @@ Variables associées (`backend/.env.example`) : `VERIFY_CONVERSION`,
 | `GET`  | `/api/s3/objects` | Lister les images `.vmdk` / `.qcow2` dans S3 |
 | `POST` | `/api/conversion/start` | Lancer une migration (`.vmdk` / `.qcow2`, `firmware`: auto/bios/uefi, `bucket` optionnel) |
 | `POST` | `/api/conversion/preflight` | Pré-vérifier une image (en-tête seul, sans migration) |
+| `GET`  | `/api/conversion/capabilities` | Disponibilité de virt-v2v, virtio-win, rhsrvany, KVM |
 | `GET`  | `/api/s3/buckets` | Lister les buckets accessibles |
 | `GET`  | `/api/s3/browse` | Parcourir un bucket (`bucket`, `prefix`, `recursive`, `continuation_token`) |
 | `GET`  | `/api/conversion/tasks/{id}` | Statut d'une tâche |

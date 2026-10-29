@@ -17,11 +17,13 @@ import {
 } from 'lucide-react'
 import {
   startConversion, getTaskStatus, taskEventsUrl, taskReportUrl,
-  listS3Objects, listFlavors, listTasks,
+  listS3Objects, listFlavors, listTasks, getCapabilities,
 } from '../api/client'
 import { estimateMonthlyCost, formatEUR } from '../utils/cost'
 import { formatDuration, mergeTaskList } from '../utils/format'
-import { CHECK_LEVELS, FORMAT_LABELS, PLATFORMS, stripDiskExtension, summarizeChecks } from '../utils/disk'
+import {
+  CHECK_LEVELS, FORMAT_LABELS, PLATFORMS, guestPreparationOutcome, stripDiskExtension, summarizeChecks,
+} from '../utils/disk'
 import BucketBrowser from './BucketBrowser'
 
 const TERMINAL = ['completed', 'failed']
@@ -53,6 +55,8 @@ export default function TaskMonitor({ uploadedFile }) {
   const [diskBus, setDiskBus] = useState('scsi')
   const [osType, setOsType] = useState('linux')
   const [firmware, setFirmware] = useState('auto')
+  const [guestPreparation, setGuestPreparation] = useState('auto')
+  const [v2vCaps, setV2vCaps] = useState(null) // capacités virt-v2v du serveur
   // Panneaux de contrôles ouverts/fermés par l'utilisateur (task_id → bool),
   // conservés entre les mises à jour SSE qui re-rendent les cartes.
   const [openChecks, setOpenChecks] = useState({})
@@ -87,6 +91,7 @@ export default function TaskMonitor({ uploadedFile }) {
   useEffect(() => {
     loadS3Objects()
     loadFlavors()
+    getCapabilities().then(res => setV2vCaps(res.data.virt_v2v)).catch(() => setV2vCaps(null))
   }, [])
 
   // Fermer tous les flux/timers au démontage du composant
@@ -191,7 +196,7 @@ export default function TaskMonitor({ uploadedFile }) {
     setLaunching(true)
 
     try {
-      const res = await startConversion(selectedKey, imageName, minDiskGb, minRamMb, diskBus, osType, firmware)
+      const res = await startConversion(selectedKey, imageName, minDiskGb, minRamMb, diskBus, osType, firmware, null, guestPreparation)
       setTasks(prev => [res.data, ...prev])
       // Suivre l'avancement en temps réel (SSE, fallback polling)
       subscribeTask(res.data.task_id)
@@ -245,7 +250,7 @@ export default function TaskMonitor({ uploadedFile }) {
       const name = `${stripDiskExtension(key)}${imageSuffix}`
       try {
         // Dimensionnement auto (min_disk_gb=0) : déduit de la taille virtuelle
-        const res = await startConversion(key, name, 0, minRamMb, diskBus, osType, firmware, bucket || null)
+        const res = await startConversion(key, name, 0, minRamMb, diskBus, osType, firmware, bucket || null, guestPreparation)
         launched.push(res.data)
       } catch (e) {
         console.error('Lot — échec du lancement pour', bucket || '', key, e)
@@ -442,6 +447,10 @@ export default function TaskMonitor({ uploadedFile }) {
       <div className="col-span-2">
         <FirmwareSelect value={firmware} onChange={setFirmware} />
       </div>
+      <div className="col-span-2">
+        <GuestPreparationSelect value={guestPreparation} onChange={setGuestPreparation}
+          osType={osType} caps={v2vCaps} />
+      </div>
       <div className="space-y-1.5">
         <label className="field-label">RAM min (Mo)</label>
         <input type="number" min={0} value={minRamMb}
@@ -560,8 +569,12 @@ export default function TaskMonitor({ uploadedFile }) {
 
         <FirmwareSelect value={firmware} onChange={setFirmware} />
 
-        {/* Avertissement virtio-win pour Windows + SCSI */}
-        {osType === 'windows' && diskBus !== 'ide' && (
+        <GuestPreparationSelect value={guestPreparation} onChange={setGuestPreparation}
+          osType={osType} caps={v2vCaps} />
+
+        {/* Avertissement virtio-win pour Windows + VirtIO sans préparation virt-v2v */}
+        {osType === 'windows' && diskBus !== 'ide'
+          && guestPreparationOutcome(guestPreparation, osType, v2vCaps) !== 'yes' && (
           <div className="flex items-start gap-2 px-3.5 py-2.5 bg-amber-50 border border-amber-100
             rounded-xl text-xs text-amber-700">
             <AlertTriangle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-amber-500" />
@@ -822,6 +835,38 @@ export default function TaskMonitor({ uploadedFile }) {
   )
 }
 
+/**
+ * Sélecteur de la préparation de l'invité (virt-v2v) avec l'état des
+ * dépendances du serveur et l'effet attendu pour l'OS choisi.
+ */
+function GuestPreparationSelect({ value, onChange, osType, caps }) {
+  const outcome = guestPreparationOutcome(value, osType, caps)
+  const missing = []
+  if (!caps?.available) missing.push('virt-v2v')
+  if (osType === 'windows' && caps?.available && !caps?.windows_ready) {
+    if (!caps.virtio_win) missing.push('virtio-win')
+    if (!caps.firstboot_tool) missing.push('rhsrvany.exe')
+  }
+  const hint = {
+    yes: { cls: 'text-brand-600', text: `virt-v2v ${caps?.version || ''} injectera les pilotes VirtIO et adaptera l'OS à KVM.` },
+    no: { cls: 'text-gray-400', text: osType === 'windows' && value === 'auto' && missing.length
+      ? `Non disponible sur ce serveur (manquant : ${missing.join(', ')}) — import sans préparation.`
+      : 'Aucune modification du système invité.' },
+    unavailable: { cls: 'text-red-500', text: `Impossible sur ce serveur (manquant : ${missing.join(', ')}).` },
+  }[outcome]
+  return (
+    <div className="space-y-1.5">
+      <label className="field-label">Préparation de l'invité</label>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="input-field">
+        <option value="auto">Automatique — virt-v2v pour Windows (recommandé)</option>
+        <option value="virt-v2v">Toujours virt-v2v (Windows et Linux)</option>
+        <option value="none">Aucune (disque importé tel quel)</option>
+      </select>
+      <p className={`text-[11px] ${hint.cls}`}>{hint.text}{caps && !caps.kvm && outcome === 'yes' ? ' (sans KVM : plus lent)' : ''}</p>
+    </div>
+  )
+}
+
 /** Sélecteur du firmware de démarrage (propriété Glance hw_firmware_type). */
 function FirmwareSelect({ value, onChange }) {
   return (
@@ -856,6 +901,7 @@ function CompatibilityPanel({ task, open, onToggle }) {
     report.qcow2_version && `QCOW2 v${report.qcow2_version}`,
     report.partition_table && `table ${report.partition_table.toUpperCase()}`,
     task.firmware && task.firmware !== 'auto' && `firmware ${task.firmware.toUpperCase()}`,
+    task.guest_preparation === 'virt-v2v' && 'préparé par virt-v2v',
   ].filter(Boolean)
 
   return (
