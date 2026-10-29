@@ -44,6 +44,13 @@ class SourceFormat(str, Enum):
     QCOW2 = "qcow2"
 
 
+class SourcePlatform(str, Enum):
+    """Plateforme de virtualisation d'origine supposée d'une image (d'après son nom)."""
+    VMWARE = "vmware"      # .vmdk (vSphere / ESXi / Workstation)
+    PROXMOX = "proxmox"    # .qcow2 nommé selon la convention Proxmox VE
+    KVM = "kvm"            # .qcow2 générique (libvirt, OpenStack…)
+
+
 class DiskBus(str, Enum):
     """Bus disque exposé à la VM par Nova (propriété Glance `hw_disk_bus`)."""
     SCSI = "scsi"      # virtio-scsi — recommandé OVHcloud
@@ -105,6 +112,36 @@ def source_format_from_filename(name: str) -> SourceFormat:
         raise ValueError(
             f"Format non supporté ({suffix or 'sans extension'}) : extensions acceptées {allowed}."
         ) from None
+
+
+# Nom de bucket S3 valide (règles AWS/OVH : 3-63 caractères, minuscules).
+BUCKET_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
+
+
+def validate_bucket_name(bucket: str) -> str:
+    """
+    Valide un nom de bucket S3.
+
+    Raises:
+        ValueError: nom non conforme aux règles S3.
+    """
+    if not BUCKET_NAME_RE.fullmatch(bucket or "") or ".." in bucket:
+        raise ValueError(f"Nom de bucket invalide : {bucket!r}.")
+    return bucket
+
+
+def validate_s3_key(value: str) -> str:
+    """
+    Valide la clé S3 d'une image source.
+
+    Raises:
+        ValueError: clé vide, absolue, avec `..`, caractère de contrôle ou
+            extension non supportée.
+    """
+    if not value or value.startswith("/") or ".." in value.split("/") or _CONTROL_CHARS_RE.search(value):
+        raise ValueError("Clé S3 invalide.")
+    source_format_from_filename(value)
+    return value
 
 
 def validate_upload_filename(name: str) -> str:
@@ -293,6 +330,10 @@ class ConversionRequest(BaseModel):
         >>> ConversionRequest(s3_key="vmdk-uploads/web01.qcow2", image_name="web01")
     """
     s3_key: str = Field(..., description="Clé de l'objet disque (.vmdk / .qcow2) dans S3")
+    bucket: Optional[str] = Field(
+        default=None,
+        description="Bucket source (même compte Object Storage) ; défaut : bucket configuré",
+    )
     image_name: str = Field(..., min_length=1, max_length=255, description="Nom de l'image dans Glance")
     disk_format: str = Field(default="qcow2", description="Format cible (toujours qcow2)")
     min_disk_gb: int = Field(default=0, ge=0, le=65536, description="Taille minimale du disque en Go")
@@ -314,10 +355,13 @@ class ConversionRequest(BaseModel):
     @classmethod
     def _validate_s3_key(cls, value: str) -> str:
         """Refuse les clés hors format supporté ou contenant une traversée de chemin."""
-        if not value or value.startswith("/") or ".." in value.split("/") or _CONTROL_CHARS_RE.search(value):
-            raise ValueError("Clé S3 invalide.")
-        source_format_from_filename(value)
-        return value
+        return validate_s3_key(value)
+
+    @field_validator("bucket")
+    @classmethod
+    def _validate_bucket(cls, value: Optional[str]) -> Optional[str]:
+        """Nom de bucket conforme aux règles S3 (vide = bucket configuré)."""
+        return validate_bucket_name(value) if value else None
 
     @field_validator("image_name")
     @classmethod
@@ -390,6 +434,9 @@ class TaskInfo(BaseModel):
     min_ram_mb: Optional[int] = None
     disk_bus: Optional[str] = None
     os_type: Optional[str] = None
+    # Bucket source et plateforme d'origine (exploration multi-buckets)
+    bucket: Optional[str] = Field(default=None, description="Bucket source de l'image")
+    source_platform: Optional[str] = Field(default=None, description="vmware / proxmox / kvm")
     # Format source (vmdk / qcow2) et firmware retenu pour l'image Glance
     source_format: Optional[str] = Field(default=None, description="Format source (vmdk/qcow2)")
     firmware: Optional[str] = Field(default=None, description="Firmware demandé puis retenu (auto/bios/uefi)")
@@ -404,6 +451,24 @@ class TaskInfo(BaseModel):
     qcow2_sha256: Optional[str] = Field(
         default=None, description="SHA-256 du QCOW2 généré"
     )
+
+
+class PreflightRequest(BaseModel):
+    """Pré-vérification d'une image (en-tête lu par requête Range, sans migration)."""
+    s3_key: str = Field(..., description="Clé de l'objet disque (.vmdk / .qcow2)")
+    bucket: Optional[str] = Field(default=None, description="Bucket source ; défaut : bucket configuré")
+
+    @field_validator("s3_key")
+    @classmethod
+    def _validate_s3_key(cls, value: str) -> str:
+        """Mêmes règles que pour une migration."""
+        return validate_s3_key(value)
+
+    @field_validator("bucket")
+    @classmethod
+    def _validate_bucket(cls, value: Optional[str]) -> Optional[str]:
+        """Nom de bucket conforme aux règles S3."""
+        return validate_bucket_name(value) if value else None
 
 
 class FlavorInfo(BaseModel):

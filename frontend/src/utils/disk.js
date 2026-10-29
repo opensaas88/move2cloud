@@ -69,3 +69,30 @@ export function summarizeChecks(report) {
     (a, b) => (CHECK_LEVELS[a.level]?.rank ?? 9) - (CHECK_LEVELS[b.level]?.rank ?? 9))
   return { sorted, counts }
 }
+
+/** Libellés et styles des plateformes d'origine (cf. backend image_catalog). */
+export const PLATFORMS = {
+  vmware:  { label: 'VMware',  cls: 'text-sky-700 bg-sky-50 border-sky-100' },
+  proxmox: { label: 'Proxmox', cls: 'text-orange-700 bg-orange-50 border-orange-100' },
+  kvm:     { label: 'KVM',     cls: 'text-violet-700 bg-violet-50 border-violet-100' },
+}
+
+/**
+ * Découpe un préfixe S3 en fil d'Ariane navigable.
+ * @example breadcrumbs('a/b/') // [{label:'a', prefix:'a/'}, {label:'b', prefix:'a/b/'}]
+ */
+export function breadcrumbs(prefix) {
+  const parts = (prefix || '').split('/').filter(Boolean)
+  return parts.map((label, i) => ({ label, prefix: parts.slice(0, i + 1).join('/') + '/' }))
+}
+
+/** Nom affichable d'un dossier S3 (dernier segment). */
+export function folderLabel(folderPrefix) {
+  const parts = (folderPrefix || '').split('/').filter(Boolean)
+  return parts[parts.length - 1] || folderPrefix
+}
+
+/** Identifiant unique d'une image sélectionnée (bucket + clé). */
+export function selectionId(item) {
+  return `${item.bucket}/${item.key}`
+}

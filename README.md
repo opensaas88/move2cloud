@@ -7,6 +7,7 @@
 ## Fonctionnalités clés
 
 - 🖥️ **Upload direct navigateur → Object Storage** via URLs pré-signées (PUT simple < 5 Go, multipart parallélisé au-delà), avec **régénération des URLs** expirées et **annulation** d'upload.
+- 🗂️ **Explorateur de buckets** : parcourir les buckets du compte Object Storage (dossiers ou recherche récursive), repérer les images **VMware** (`.vmdk`) et **Proxmox / KVM** (`.qcow2`), les **pré-vérifier** sans téléchargement puis migrer la sélection (multi-buckets) — cf. [§ Explorateur](#explorateur-de-buckets-vmware--proxmox).
 - 💽 **Deux formats source au choix : VMDK (VMware) ou QCOW2** — le format est déduit de l'extension puis **vérifié sur le contenu réel** du fichier.
 - 🧪 **Contrôles de compatibilité** bloquants/non bloquants (signature, sous-format VMDK, backing file, chiffrement, corruption, firmware BIOS/UEFI, pilotes VirtIO, dimensionnement) — cf. [§ Compatibilité](#compatibilité-des-images-source).
 - 🔄 **Conversion → QCOW2 normalisé** (`qemu-img`, compression & parallélisme configurables), **vérification bit à bit** source ↔ QCOW2, puis **import Glance** avec les propriétés matérielles recommandées par OVH (dont UEFI) et **vérification d'intégrité** côté Glance.
@@ -149,6 +150,7 @@ cloud-migration-app-vmware-openstack/
 │   │       ├── glance_service.py # Import OpenStack Glance + flavors Nova
 │   │       ├── conversion_service.py # Pipeline VMDK/QCOW2 → QCOW2 → Glance (+ SHA-256)
 │   │       ├── disk_inspection.py # Contrôles de compatibilité (en-têtes, qemu-img, MBR/GPT)
+│   │       ├── image_catalog.py # Explorateur de buckets (classification VMware / Proxmox)
 │   │       ├── report_service.py # Rapport de migration HTML (souveraineté)
 │   │       └── notification_service.py # Notifications webhook / e-mail
 │   ├── tests/                   # pytest (services + routers, TestClient)
@@ -165,6 +167,7 @@ cloud-migration-app-vmware-openstack/
 │   │   │   ├── Notifications.jsx     # Configuration des notifications
 │   │   │   ├── Settings.jsx     # Formulaire credentials
 │   │   │   ├── Upload.jsx       # Upload .vmdk / .qcow2 (drag & drop)
+│   │   │   ├── BucketBrowser.jsx # Explorateur de buckets (VMware / Proxmox)
 │   │   │   └── TaskMonitor.jsx  # Suivi des conversions (SSE, lot, rapport)
 │   │   ├── utils/               # cost.js, format.js, disk.js, sovereignty.js (+ tests)
 │   │   └── api/
@@ -184,6 +187,36 @@ cloud-migration-app-vmware-openstack/
 2. **Uploader** un fichier `.vmdk` ou `.qcow2` (drag & drop ou sélection) → envoi direct vers Object Storage (PUT simple < 5 Go, multipart au-delà).
 3. **Convertir & Importer** → le backend contrôle l'image (pré-vol sur l'en-tête, puis contrôles complets), la convertit en QCOW2 normalisé (compressé), vérifie la conversion bit à bit, détecte le firmware (BIOS/UEFI), ajuste la taille virtuelle si c'est sûr, puis l'importe dans Glance et vérifie son intégrité.
 4. **Consulter** les contrôles de compatibilité dans la carte de la tâche (ou le rapport HTML) puis **vérifier** l'image dans votre console OVHcloud Public Cloud.
+
+---
+
+## Explorateur de buckets (VMware / Proxmox)
+
+Onglet **Conversion → « Explorer les buckets »** :
+
+1. Choisir un bucket parmi ceux accessibles avec les credentials du profil actif
+   (`GET /api/s3/buckets` ; le bucket configuré est toujours proposé, même sans droit `ListBuckets`).
+2. Naviguer dans les dossiers (fil d'Ariane) ou activer la **recherche récursive**
+   pour lister toutes les images de l'arborescence (`GET /api/s3/browse`, paginé).
+3. Filtrer par plateforme. La plateforme est déduite du nom :
+
+   | Objet | Plateforme | Migrable |
+   |-------|------------|----------|
+   | `*.vmdk` | VMware | ✅ |
+   | `*-flat.vmdk`, `*-delta.vmdk`, `*-sesparse.vmdk`, `*-000001.vmdk`, `*-ctk.vmdk`, `*-s001.vmdk` | VMware (fichier annexe) | ❌ (raison affichée) |
+   | `vm-<vmid>-disk-<n>.qcow2`, `base-<vmid>-disk-<n>.qcow2`, `…/images/<vmid>/*.qcow2` | Proxmox VE (n° de VM affiché) | ✅ |
+   | autre `*.qcow2` | KVM générique | ✅ |
+
+4. **Pré-vérifier** une image ou toute la sélection (`POST /api/conversion/preflight`) :
+   seul le premier Mo est lu (requête *Range*) pour contrôler format réel, sous-format
+   VMDK, backing file / chiffrement QCOW2 et taille virtuelle.
+5. Cocher des images (éventuellement dans **plusieurs buckets**), régler les options
+   communes (OS, bus, firmware, RAM, suffixe) puis **Migrer** : une tâche par image,
+   avec le bucket source mémorisé (`bucket` dans `POST /api/conversion/start`, rapport HTML).
+
+Les buckets explorés doivent appartenir au **même compte Object Storage** que le profil
+(mêmes credentials, même région/endpoint). Les sauvegardes Proxmox `vzdump`
+(`.vma.zst`) et les archives `.ova` ne sont pas des disques directement migrables.
 
 ---
 
@@ -262,7 +295,10 @@ Variables associées (`backend/.env.example`) : `VERIFY_CONVERSION`,
 | `POST` | `/api/s3/multipart/abort` | Annuler un upload multipart |
 | `POST` | `/api/s3/multipart/cleanup` | Nettoyer les uploads multipart orphelins |
 | `GET`  | `/api/s3/objects` | Lister les images `.vmdk` / `.qcow2` dans S3 |
-| `POST` | `/api/conversion/start` | Lancer une migration (`.vmdk` / `.qcow2`, `firmware`: auto/bios/uefi) |
+| `POST` | `/api/conversion/start` | Lancer une migration (`.vmdk` / `.qcow2`, `firmware`: auto/bios/uefi, `bucket` optionnel) |
+| `POST` | `/api/conversion/preflight` | Pré-vérifier une image (en-tête seul, sans migration) |
+| `GET`  | `/api/s3/buckets` | Lister les buckets accessibles |
+| `GET`  | `/api/s3/browse` | Parcourir un bucket (`bucket`, `prefix`, `recursive`, `continuation_token`) |
 | `GET`  | `/api/conversion/tasks/{id}` | Statut d'une tâche |
 | `GET`  | `/api/conversion/tasks/{id}/events` | Flux SSE d'avancement (temps réel) |
 | `GET`  | `/api/conversion/tasks/{id}/report` | Rapport de migration (HTML imprimable / PDF) |

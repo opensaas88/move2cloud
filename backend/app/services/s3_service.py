@@ -358,6 +358,60 @@ def download_from_s3(s3_key: str, local_path: str, progress_callback=None,
 
 
 @transient_retry
+def list_buckets(creds: S3Credentials | None = None) -> list[str]:
+    """
+    Liste les noms des buckets accessibles avec ces credentials.
+
+    Retourne une liste vide si le compte n'a pas le droit `ListBuckets`
+    (l'appelant retombe alors sur le bucket configuré).
+    """
+    client = _get_s3_client(_resolve_s3_creds(creds))
+    try:
+        return sorted(b["Name"] for b in client.list_buckets().get("Buckets", []))
+    except ClientError as e:
+        logger.warning(f"ListBuckets refusé : {e}")
+        return []
+
+
+@transient_retry
+def list_objects_page(
+    creds: S3Credentials,
+    prefix: str = "",
+    delimiter: str | None = "/",
+    continuation_token: str | None = None,
+    max_keys: int = 1000,
+) -> dict:
+    """
+    Lit une page de `list_objects_v2` dans le bucket ciblé par `creds`.
+
+    Args:
+        creds: credentials (bucket_name = bucket à lister).
+        prefix: préfixe (dossier) à lister.
+        delimiter: "/" pour regrouper en dossiers ; None pour une liste récursive.
+        continuation_token: jeton de page renvoyé par l'appel précédent.
+        max_keys: taille de page (1-1000).
+
+    Returns:
+        dict {objects: [{key, size, last_modified}], folders: [str], next_token}.
+    """
+    client = _get_s3_client(creds)
+    params = {"Bucket": creds.bucket_name, "Prefix": prefix, "MaxKeys": max(1, min(max_keys, 1000))}
+    if delimiter:
+        params["Delimiter"] = delimiter
+    if continuation_token:
+        params["ContinuationToken"] = continuation_token
+    page = client.list_objects_v2(**params)
+    return {
+        "objects": [
+            {"key": o["Key"], "size": o["Size"], "last_modified": o["LastModified"].isoformat()}
+            for o in page.get("Contents", [])
+        ],
+        "folders": [p["Prefix"] for p in page.get("CommonPrefixes", [])],
+        "next_token": page.get("NextContinuationToken") if page.get("IsTruncated") else None,
+    }
+
+
+@transient_retry
 def read_object_head(s3_key: str, length: int, creds: S3Credentials | None = None) -> bytes:
     """
     Lit les `length` premiers octets d'un objet (requête HTTP Range).

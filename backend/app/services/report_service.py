@@ -66,6 +66,9 @@ def _row(label: str, value: str) -> str:
     )
 
 
+# Libellés des plateformes d'origine (cf. image_catalog).
+_PLATFORM_LABELS = {"vmware": "VMware vSphere / ESXi", "proxmox": "Proxmox VE", "kvm": "KVM / QEMU"}
+
 # Libellés FR des niveaux de contrôle de compatibilité (ordre d'affichage).
 _CHECK_LEVEL_LABELS = {"error": "⛔ Bloquant", "warning": "⚠️ Attention", "info": "ℹ️ Info", "ok": "✅ OK"}
 
@@ -131,7 +134,9 @@ def render_html(task: TaskInfo) -> str:
     if task.profile and task.profile != "default":
         rows_list.append(_row("Client / profil", task.profile))
     rows_list += [
-        _row("Fichier source (Object Storage)", task.s3_key or "—"),
+        _row("Fichier source (Object Storage)",
+             f"{task.bucket}/{task.s3_key}" if task.bucket and task.s3_key else task.s3_key or "—"),
+        _row("Plateforme d'origine", _PLATFORM_LABELS.get(task.source_platform or "", "—")),
         _row(f"Taille source ({(task.source_format or 'vmdk').upper()})", _fmt_size(task.source_size_bytes)),
         _row("Image cible (Glance)", task.image_name or "—"),
         _row("ID image Glance", task.glance_image_id or "—"),

@@ -15,8 +15,9 @@ Endpoints OVHcloud S3-compatible :
 """
 
 import logging
+from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from app.config import MULTIPART_CHUNK_SIZE, config_store, settings
 from app.models.schemas import (
@@ -28,7 +29,7 @@ from app.models.schemas import (
     PresignedURLResponse,
     validate_upload_filename,
 )
-from app.services import s3_service
+from app.services import image_catalog, s3_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/s3", tags=["S3 Upload"])
@@ -220,6 +221,49 @@ async def list_objects():
         return {"objects": objects, "count": len(objects)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/buckets", summary="Lister les buckets accessibles (explorateur)")
+async def list_buckets():
+    """
+    Liste les buckets Object Storage accessibles avec les credentials du
+    profil actif. Le bucket configuré est toujours présent (`configured`).
+    """
+    if config_store.s3 is None:
+        raise HTTPException(status_code=400, detail="Credentials Object Storage non configurées.")
+    try:
+        return {"buckets": image_catalog.list_buckets(config_store.s3)}
+    except Exception as e:
+        logger.error(f"Erreur listage buckets : {e}")
+        raise HTTPException(status_code=502, detail=str(e)) from e
+
+
+@router.get("/browse", summary="Parcourir un bucket à la recherche d'images VMware / Proxmox")
+async def browse_bucket(
+    bucket: Optional[str] = Query(default=None, description="Bucket (défaut : bucket configuré)"),
+    prefix: str = Query(default="", max_length=1024, description="Dossier courant"),
+    recursive: bool = Query(default=False, description="Rechercher dans toute l'arborescence"),
+    continuation_token: Optional[str] = Query(default=None, max_length=2048),
+    max_keys: int = Query(default=1000, ge=1, le=1000),
+):
+    """
+    Retourne les sous-dossiers de `prefix` et les images disque trouvées,
+    classées par plateforme d'origine (vmware / proxmox / kvm). Les fichiers
+    annexes VMware (-flat, -delta, -ctk…) sont signalés non migrables.
+    Pagination via `continuation_token` (`next_token` de la réponse).
+    """
+    if config_store.s3 is None:
+        raise HTTPException(status_code=400, detail="Credentials Object Storage non configurées.")
+    try:
+        return image_catalog.browse(
+            config_store.s3, bucket=bucket, prefix=prefix, recursive=recursive,
+            continuation_token=continuation_token, max_keys=max_keys,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except Exception as e:
+        logger.error(f"Erreur exploration du bucket {bucket} : {e}")
+        raise HTTPException(status_code=502, detail=str(e)) from e
 
 
 @router.get("/config", summary="Informations sur la configuration d'upload")

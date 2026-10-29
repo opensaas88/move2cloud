@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   DISK_ACCEPT, diskFormatOf, stripDiskExtension, validateDiskFileName, summarizeChecks,
+  breadcrumbs, folderLabel, selectionId, PLATFORMS,
 } from './disk'
 
 describe('diskFormatOf', () => {
@@ -52,5 +53,23 @@ describe('summarizeChecks', () => {
   })
   it('gère un rapport absent', () => {
     expect(summarizeChecks(null).sorted).toEqual([])
+  })
+})
+
+describe('explorateur de buckets', () => {
+  it('construit le fil d’Ariane', () => {
+    expect(breadcrumbs('')).toEqual([])
+    expect(breadcrumbs('pve/images/101/')).toEqual([
+      { label: 'pve', prefix: 'pve/' },
+      { label: 'images', prefix: 'pve/images/' },
+      { label: '101', prefix: 'pve/images/101/' },
+    ])
+  })
+  it('nomme les dossiers et identifie les sélections', () => {
+    expect(folderLabel('a/b/')).toBe('b')
+    expect(selectionId({ bucket: 'pve', key: 'images/vm-1-disk-0.qcow2' })).toBe('pve/images/vm-1-disk-0.qcow2')
+  })
+  it('connaît les plateformes', () => {
+    expect(Object.keys(PLATFORMS)).toEqual(['vmware', 'proxmox', 'kvm'])
   })
 })

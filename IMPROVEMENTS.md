@@ -36,7 +36,9 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 > détection **BIOS/UEFI** (MBR/GPT), `min_disk` arrondi au Go supérieur, réduction
 > de taille **uniquement si les partitions tiennent**, attente `active` + vérification
 > **taille/MD5/SHA-512** dans Glance, validation stricte des requêtes.
-> Pistes : endpoint de **pré-vérification** sans lancer la migration, inspection
+> ✅ **Explorateur de buckets** (VMware / Proxmox) + endpoint de **pré-vérification**.
+> Pistes : support des archives **OVA** (extraction du VMDK streamOptimized) et des
+> sauvegardes Proxmox **vzdump** (`.vma.zst`), inspection
 > invitée via **libguestfs** (`virt-inspector` : OS, pilotes virtio, fstab),
 > injection automatique des pilotes (`virt-v2v`).
 >

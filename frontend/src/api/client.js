@@ -146,8 +146,9 @@ export const getUploadConfig = () =>
 /**
  * Lancer une migration (source .vmdk ou .qcow2 → Glance).
  * @param {string} firmware - 'auto' (détection BIOS/UEFI), 'bios' ou 'uefi'
+ * @param {string|null} bucket - bucket source (null = bucket configuré)
  */
-export const startConversion = (s3Key, imageName, minDiskGb = 0, minRamMb = 0, diskBus = 'scsi', osType = 'linux', firmware = 'auto') =>
+export const startConversion = (s3Key, imageName, minDiskGb = 0, minRamMb = 0, diskBus = 'scsi', osType = 'linux', firmware = 'auto', bucket = null) =>
   api.post('/conversion/start', {
     s3_key: s3Key,
     image_name: imageName,
@@ -156,7 +157,33 @@ export const startConversion = (s3Key, imageName, minDiskGb = 0, minRamMb = 0, d
     disk_bus: diskBus,
     os_type: osType,
     firmware,
+    ...(bucket ? { bucket } : {}),
   })
+
+// ──────────────────────────────────────────────
+//  Explorateur de buckets (images VMware / Proxmox)
+// ──────────────────────────────────────────────
+
+/** Lister les buckets accessibles avec les credentials du profil actif */
+export const listBuckets = () => api.get('/s3/buckets')
+
+/**
+ * Parcourir un bucket : sous-dossiers + images disque classées par plateforme.
+ * @param {{bucket?: string, prefix?: string, recursive?: boolean, continuationToken?: string}} params
+ */
+export const browseBucket = ({ bucket, prefix = '', recursive = false, continuationToken } = {}) =>
+  api.get('/s3/browse', {
+    params: {
+      ...(bucket ? { bucket } : {}),
+      prefix,
+      recursive,
+      ...(continuationToken ? { continuation_token: continuationToken } : {}),
+    },
+  })
+
+/** Pré-vérifier une image (en-tête lu à distance, sans téléchargement complet) */
+export const preflightImage = (s3Key, bucket = null) =>
+  api.post('/conversion/preflight', { s3_key: s3Key, ...(bucket ? { bucket } : {}) })
 
 /** Récupérer le statut d'une tâche (polling de secours) */
 export const getTaskStatus = (taskId) =>

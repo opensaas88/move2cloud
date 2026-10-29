@@ -12,7 +12,8 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import {
   Play, RefreshCw, CheckCircle2, XCircle,
   Download, Cog, CloudUpload, Loader2, ArrowRight, Sparkles,
-  AlertTriangle, Monitor, Wallet, FileText, Layers, File, ListChecks, ShieldCheck
+  AlertTriangle, Monitor, Wallet, FileText, Layers, File, ListChecks, ShieldCheck,
+  FolderSearch
 } from 'lucide-react'
 import {
   startConversion, getTaskStatus, taskEventsUrl, taskReportUrl,
@@ -20,7 +21,8 @@ import {
 } from '../api/client'
 import { estimateMonthlyCost, formatEUR } from '../utils/cost'
 import { formatDuration } from '../utils/format'
-import { CHECK_LEVELS, stripDiskExtension, summarizeChecks } from '../utils/disk'
+import { CHECK_LEVELS, PLATFORMS, stripDiskExtension, summarizeChecks } from '../utils/disk'
+import BucketBrowser from './BucketBrowser'
 
 const TERMINAL = ['completed', 'failed']
 
@@ -63,8 +65,9 @@ export default function TaskMonitor({ uploadedFile }) {
   const pollTimersRef = useRef({})       // task_id → interval (polling de secours)
 
   // ── Migration par lot ──
-  const [mode, setMode] = useState('single')        // 'single' | 'batch'
+  const [mode, setMode] = useState('single')        // 'single' | 'batch' | 'browse'
   const [selectedKeys, setSelectedKeys] = useState([]) // clés S3 cochées
+  const [browseSelection, setBrowseSelection] = useState([]) // images choisies dans l'explorateur
   const [imageSuffix, setImageSuffix] = useState('-migrated')
   const listPollRef = useRef(null)                  // interval de polling global (lot)
 
@@ -229,27 +232,48 @@ export default function TaskMonitor({ uploadedFile }) {
   const toggleSelectAll = () =>
     setSelectedKeys(allSelected ? [] : s3Objects.map(o => o.key))
 
+  /**
+   * Lance une migration par image (options communes du lot) et suit le tout
+   * via un unique polling de liste.
+   * @param {Array<{key: string, bucket?: string}>} items
+   * @returns {Promise<number>} nombre de migrations lancées
+   */
+  const launchMany = async (items) => {
+    const launched = []
+    for (const { key, bucket } of items) {
+      const name = `${stripDiskExtension(key)}${imageSuffix}`
+      try {
+        // Dimensionnement auto (min_disk_gb=0) : déduit de la taille virtuelle
+        const res = await startConversion(key, name, 0, minRamMb, diskBus, osType, firmware, bucket || null)
+        launched.push(res.data)
+      } catch (e) {
+        console.error('Lot — échec du lancement pour', bucket || '', key, e)
+      }
+    }
+    if (launched.length) {
+      setTasks(prev => [...launched, ...prev])
+      startListPolling() // un seul flux de suivi pour tout le lot
+    }
+    return launched.length
+  }
+
   const handleBatchConversion = async () => {
     if (selectedKeys.length === 0) return
     setLaunching(true)
     try {
-      const launched = []
-      for (const key of selectedKeys) {
-        const base = stripDiskExtension(key)
-        const name = `${base}${imageSuffix}`
-        try {
-          // Dimensionnement auto (min_disk_gb=0) : déduit de la taille virtuelle
-          const res = await startConversion(key, name, 0, minRamMb, diskBus, osType, firmware)
-          launched.push(res.data)
-        } catch (e) {
-          console.error('Lot — échec du lancement pour', key, e)
-        }
-      }
-      if (launched.length) {
-        setTasks(prev => [...launched, ...prev])
-        startListPolling() // un seul flux de suivi pour tout le lot
-      }
+      await launchMany(selectedKeys.map(key => ({ key })))
       setSelectedKeys([])
+    } finally {
+      setLaunching(false)
+    }
+  }
+
+  const handleBrowseConversion = async () => {
+    if (browseSelection.length === 0) return
+    setLaunching(true)
+    try {
+      await launchMany(browseSelection)
+      setBrowseSelection([])
     } finally {
       setLaunching(false)
     }
@@ -281,6 +305,16 @@ export default function TaskMonitor({ uploadedFile }) {
           <div className="flex items-center gap-2">
             <span className="text-xs font-mono text-gray-400">#{task.task_id}</span>
             <span className="text-xs font-mono font-medium text-gray-700">{task.image_name}</span>
+            {task.source_platform && PLATFORMS[task.source_platform] && (
+              <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${PLATFORMS[task.source_platform].cls}`}>
+                {PLATFORMS[task.source_platform].label}
+              </span>
+            )}
+            {task.bucket && (
+              <span className="text-[10px] font-mono text-gray-400 truncate max-w-[10rem]" title={`${task.bucket}/${task.s3_key}`}>
+                {task.bucket}
+              </span>
+            )}
           </div>
           <span className={`text-xs font-semibold ${statusColor(task.status)}`}>
             {task.status === 'completed' ? 'Terminé' :
@@ -386,6 +420,40 @@ export default function TaskMonitor({ uploadedFile }) {
     )
   }
 
+  // Options communes aux modes « lot » et « explorateur »
+  const batchOptions = (
+    <div className="grid grid-cols-2 gap-3.5">
+      <div className="space-y-1.5">
+        <label className="field-label">Type d'OS</label>
+        <select value={osType} onChange={(e) => setOsType(e.target.value)} className="input-field">
+          <option value="linux">Linux</option>
+          <option value="windows">Windows</option>
+        </select>
+      </div>
+      <div className="space-y-1.5">
+        <label className="field-label">Bus disque</label>
+        <select value={diskBus} onChange={(e) => setDiskBus(e.target.value)} className="input-field">
+          <option value="scsi">SCSI virtio (recommandé)</option>
+          <option value="virtio">VirtIO block</option>
+          <option value="ide">IDE — legacy</option>
+        </select>
+      </div>
+      <div className="col-span-2">
+        <FirmwareSelect value={firmware} onChange={setFirmware} />
+      </div>
+      <div className="space-y-1.5">
+        <label className="field-label">RAM min (Mo)</label>
+        <input type="number" min={0} value={minRamMb}
+          onChange={(e) => setMinRamMb(+e.target.value)} className="input-field" />
+      </div>
+      <div className="space-y-1.5">
+        <label className="field-label">Suffixe du nom d'image</label>
+        <input type="text" value={imageSuffix}
+          onChange={(e) => setImageSuffix(e.target.value)} className="input-field font-mono" />
+      </div>
+    </div>
+  )
+
   // Flavor compatible le plus petit (calculé une seule fois par rendu)
   const matchingFlavors = flavors.filter(f => f.disk_gb >= minDiskGb && f.ram_mb >= minRamMb)
   const bestFlavor = matchingFlavors.length > 0 ? matchingFlavors[0] : null
@@ -406,6 +474,7 @@ export default function TaskMonitor({ uploadedFile }) {
           {[
             { id: 'single', label: 'Migration unitaire', icon: File },
             { id: 'batch', label: 'Migration par lot', icon: Layers },
+            { id: 'browse', label: 'Explorer les buckets', icon: FolderSearch },
           ].map(m => {
             const Icon = m.icon
             return (
@@ -660,37 +729,7 @@ export default function TaskMonitor({ uploadedFile }) {
             )}
           </div>
 
-          {/* Options communes au lot */}
-          <div className="grid grid-cols-2 gap-3.5">
-            <div className="space-y-1.5">
-              <label className="field-label">Type d'OS</label>
-              <select value={osType} onChange={(e) => setOsType(e.target.value)} className="input-field">
-                <option value="linux">Linux</option>
-                <option value="windows">Windows</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <label className="field-label">Bus disque</label>
-              <select value={diskBus} onChange={(e) => setDiskBus(e.target.value)} className="input-field">
-                <option value="scsi">SCSI virtio (recommandé)</option>
-                <option value="virtio">VirtIO block</option>
-                <option value="ide">IDE — legacy</option>
-              </select>
-            </div>
-            <div className="col-span-2">
-              <FirmwareSelect value={firmware} onChange={setFirmware} />
-            </div>
-            <div className="space-y-1.5">
-              <label className="field-label">RAM min (Mo)</label>
-              <input type="number" min={0} value={minRamMb}
-                onChange={(e) => setMinRamMb(+e.target.value)} className="input-field" />
-            </div>
-            <div className="space-y-1.5">
-              <label className="field-label">Suffixe du nom d'image</label>
-              <input type="text" value={imageSuffix}
-                onChange={(e) => setImageSuffix(e.target.value)} className="input-field font-mono" />
-            </div>
-          </div>
+          {batchOptions}
 
           <p className="text-[11px] text-gray-400">
             Dimensionnement automatique : la taille virtuelle de chaque image est déduite du disque source.
@@ -707,6 +746,31 @@ export default function TaskMonitor({ uploadedFile }) {
                 <><Loader2 className="w-4 h-4 animate-spin" /> Lancement…</>
               ) : (
                 <><Layers className="w-4 h-4" /> Lancer {selectedKeys.length || ''} migration{selectedKeys.length > 1 ? 's' : ''}</>
+              )}
+            </span>
+          </button>
+        </>)}
+
+        {/* ── Mode explorateur de buckets ──── */}
+        {mode === 'browse' && (<>
+          <p className="text-[11px] text-gray-400">
+            Parcourez les buckets de votre compte Object Storage pour trouver des images
+            {' '}<span className="font-semibold text-sky-700">VMware</span> (.vmdk) ou
+            {' '}<span className="font-semibold text-orange-700">Proxmox</span> / KVM (.qcow2),
+            pré-vérifiez-les puis migrez la sélection vers OVHcloud Public Cloud.
+          </p>
+          <BucketBrowser selected={browseSelection} onChange={setBrowseSelection} />
+          {batchOptions}
+          <button onClick={handleBrowseConversion}
+            disabled={launching || browseSelection.length === 0}
+            className="w-full py-3 rounded-xl text-sm font-semibold transition-all duration-200
+              bg-brand-500 text-white shadow-card hover:bg-brand-600 hover:shadow-card-hover
+              active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed">
+            <span className="flex items-center justify-center gap-2">
+              {launching ? (
+                <><Loader2 className="w-4 h-4 animate-spin" /> Lancement…</>
+              ) : (
+                <><FolderSearch className="w-4 h-4" /> Migrer {browseSelection.length || ''} image{browseSelection.length > 1 ? 's' : ''} vers OVHcloud</>
               )}
             </span>
           </button>

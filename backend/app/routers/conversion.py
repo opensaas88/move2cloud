@@ -11,8 +11,9 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse, StreamingResponse
 
 from app.config import config_store
-from app.models.schemas import ConversionRequest, FlavorInfo, TaskInfo
-from app.services import conversion_service, glance_service, report_service
+from app.models.schemas import ConversionRequest, FlavorInfo, PreflightRequest, TaskInfo
+from app.services import conversion_service, glance_service, image_catalog, report_service
+from app.services.s3_service import S3ObjectNotFoundError
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/conversion", tags=["Conversion"])
@@ -56,12 +57,14 @@ async def start_conversion(request: ConversionRequest):
             disk_bus=request.disk_bus.value,
             os_type=request.os_type.value,
             firmware=request.firmware.value,
+            bucket=request.bucket,
         )
 
         # Snapshot des credentials du profil actif AU MOMENT de la requête :
         # la migration restera liée à ce client même si le profil actif change
         # ou si la tâche patiente dans la file du sémaphore (isolation multi-tenant).
-        s3_creds = config_store.s3
+        # Bucket source éventuellement différent (explorateur) : même compte S3.
+        s3_creds = image_catalog.creds_for_bucket(config_store.s3, request.bucket)
         ovh_creds = config_store.ovh
 
         # Lancer le pipeline en arrière-plan (non-bloquant). On conserve une
@@ -89,6 +92,35 @@ async def start_conversion(request: ConversionRequest):
     except Exception as e:
         logger.error(f"Erreur au lancement de la conversion : {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post(
+    "/preflight",
+    summary="Pré-vérifier la compatibilité d'une image sans la migrer",
+)
+async def preflight(request: PreflightRequest):
+    """
+    Lit l'en-tête de l'image (premier Mo, requête Range) et retourne les
+    contrôles de compatibilité de premier niveau : format réel, sous-format
+    VMDK, backing file / chiffrement QCOW2, taille virtuelle.
+
+    Permet de valider une sélection (explorateur de buckets) avant de lancer
+    les migrations, sans télécharger les disques.
+    """
+    if config_store.s3 is None:
+        raise HTTPException(status_code=400, detail="Credentials Object Storage non configurées.")
+
+    s3_creds = image_catalog.creds_for_bucket(config_store.s3, request.bucket)
+    loop = asyncio.get_running_loop()
+    try:
+        return await loop.run_in_executor(
+            None, lambda: conversion_service.preflight_image(request.s3_key, s3_creds)
+        )
+    except S3ObjectNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except Exception as e:
+        logger.error(f"Erreur pré-vérification : {e}")
+        raise HTTPException(status_code=502, detail=f"Lecture de l'image impossible : {e}") from e
 
 
 @router.get(

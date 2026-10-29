@@ -40,7 +40,13 @@ from app.models.schemas import (
     TaskStatus,
     source_format_from_filename,
 )
-from app.services import disk_inspection, glance_service, notification_service, s3_service
+from app.services import (
+    disk_inspection,
+    glance_service,
+    image_catalog,
+    notification_service,
+    s3_service,
+)
 from app.services.disk_inspection import GIB
 from app.services.s3_service import S3ObjectNotFoundError
 
@@ -373,6 +379,52 @@ async def _run_blocking(func, *args):
     return await loop.run_in_executor(None, lambda: func(*args))
 
 
+def inspect_remote_header(s3_key: str, source_format: SourceFormat, s3_creds=None) -> CompatibilityReport:
+    """
+    Contrôle l'en-tête d'une image S3 sans la télécharger (requête Range).
+
+    Args:
+        s3_key: clé de l'image.
+        source_format: format attendu (extension).
+        s3_creds: credentials ciblant le bucket source ; profil actif si None.
+
+    Returns:
+        Le rapport des contrôles d'en-tête (format, sous-format, taille virtuelle…).
+
+    Raises:
+        S3ObjectNotFoundError: l'objet n'existe pas.
+    """
+    header = s3_service.read_object_head(s3_key, settings.preflight_header_bytes, creds=s3_creds)
+    report = CompatibilityReport()
+    disk_inspection.inspect_header(header, source_format, report)
+    return report
+
+
+def preflight_image(s3_key: str, s3_creds=None) -> dict:
+    """
+    Pré-vérification d'une image avant de lancer sa migration.
+
+    Contrôle existence, taille et en-tête (premier Mo seulement), sans
+    téléchargement complet ni qemu-img. Les contrôles approfondis
+    (qemu-img check, conversion, démarrage) restent faits par le pipeline.
+
+    Returns:
+        dict {s3_key, bucket, size, compatible, report}.
+
+    Raises:
+        S3ObjectNotFoundError: l'objet n'existe pas.
+    """
+    head = s3_service.check_object_exists(s3_key, creds=s3_creds)
+    report = inspect_remote_header(s3_key, source_format_from_filename(s3_key), s3_creds)
+    return {
+        "s3_key": s3_key,
+        "bucket": getattr(s3_creds, "bucket_name", None),
+        "size": head.get("ContentLength", 0),
+        "compatible": not report.errors,
+        "report": report,
+    }
+
+
 async def _step_preflight(ctx: _PipelineContext) -> None:
     """
     Étape 0 — Existence, taille, espace disque et signature AVANT téléchargement.
@@ -396,11 +448,7 @@ async def _step_preflight(ctx: _PipelineContext) -> None:
 
     _update_task(ctx.task_id, progress=3,
                  message=f"Contrôle de la signature {ctx.source_format.value.upper()}…")
-    header = await _run_blocking(
-        lambda: s3_service.read_object_head(ctx.s3_key, settings.preflight_header_bytes, creds=ctx.s3_creds)
-    )
-    preflight = CompatibilityReport()
-    disk_inspection.inspect_header(header, ctx.source_format, preflight)
+    preflight = await _run_blocking(inspect_remote_header, ctx.s3_key, ctx.source_format, ctx.s3_creds)
     if preflight.errors:
         ctx.report = preflight
         _fail_if_incompatible(ctx)
@@ -701,6 +749,7 @@ def create_conversion_task(
     disk_bus: str = "scsi",
     os_type: str = "linux",
     firmware: str = "auto",
+    bucket: Optional[str] = None,
 ) -> TaskInfo:
     """
     Crée une nouvelle tâche de conversion et retourne ses informations.
@@ -711,6 +760,7 @@ def create_conversion_task(
         image_name: nom de l'image Glance.
         min_disk_gb / min_ram_mb: dimensionnement minimal déclaré dans Glance.
         disk_bus / os_type / firmware: valeurs (str ou Enum) des propriétés matérielles.
+        bucket: bucket source (défaut : bucket configuré du profil).
 
     Returns:
         La `TaskInfo` créée (état PENDING).
@@ -725,6 +775,7 @@ def create_conversion_task(
         source_format = source_format_from_filename(s3_key).value
     except ValueError:
         source_format = None
+    catalog_entry = image_catalog.classify_disk_image(s3_key)
 
     task = TaskInfo(
         task_id=task_id,
@@ -742,6 +793,8 @@ def create_conversion_task(
         os_type=getattr(os_type, "value", os_type),
         firmware=getattr(firmware, "value", firmware),
         source_format=source_format,
+        bucket=bucket or (config_store.s3.bucket_name if config_store.s3 else None),
+        source_platform=catalog_entry.platform.value if catalog_entry else None,
     )
     _tasks[task_id] = task
     logger.info(f"Tâche de conversion créée : {task_id} pour {s3_key}")
