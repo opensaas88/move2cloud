@@ -27,3 +27,21 @@ export function formatSpeed(bytesPerSec) {
   if (!bytesPerSec || bytesPerSec <= 0) return '—'
   return `${formatSize(bytesPerSec)}/s`
 }
+
+/** Statuts terminaux d'une tâche de migration. */
+export const TERMINAL_STATUSES = ['completed', 'failed']
+
+/**
+ * Fusionne la liste des tâches affichées avec celle renvoyée par l'API.
+ * Fonction pure : le calcul de `anyActive` ne dépend pas du moment où React
+ * applique la mise à jour d'état (cause du gel de l'affichage en mode lot).
+ * @param {Array<{task_id: string, status: string}>} current - tâches affichées
+ * @param {Array<{task_id: string, status: string}>} fetched - tâches renvoyées par l'API
+ * @returns {{tasks: Array, anyActive: boolean}}
+ */
+export function mergeTaskList(current, fetched) {
+  const byId = {}
+  ;(fetched || []).forEach(t => { byId[t.task_id] = t })
+  const tasks = current.map(t => byId[t.task_id] || t)
+  return { tasks, anyActive: tasks.some(t => !TERMINAL_STATUSES.includes(t.status)) }
+}
