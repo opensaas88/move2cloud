@@ -22,6 +22,8 @@ import math
 import os
 import shutil
 import subprocess
+import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -475,24 +477,76 @@ async def _step_preflight(ctx: _PipelineContext) -> None:
         _fail_if_incompatible(ctx)
 
 
+def _fmt_eta(seconds: float) -> str:
+    """Durée courte lisible (« 2 min 05 s », « 1 h 10 min »)."""
+    seconds = int(seconds)
+    hours, rest = divmod(seconds, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours} h {minutes:02d} min"
+    if minutes:
+        return f"{minutes} min {secs:02d} s"
+    return f"{secs} s"
+
+
+class _TransferProgress:
+    """
+    Suivi de progression d'un transfert (appelé depuis les threads boto3).
+
+    Met à jour la tâche au plus une fois par `interval` secondes (et à la fin)
+    avec octets reçus, pourcentage, débit et temps restant, pour que l'UI
+    bouge en continu même sur un très gros fichier. Trace aussi chaque palier
+    de 10 % dans les logs (diagnostic d'un transfert lent ou bloqué).
+
+    Args:
+        task_id: tâche à mettre à jour.
+        start_pct / end_pct: plage de la barre globale couverte par le transfert.
+        label: libellé du message (« Téléchargement »).
+        interval: délai minimal entre deux mises à jour (s).
+        clock: horloge monotone (injectable pour les tests).
+    """
+
+    def __init__(self, task_id: str, start_pct: int, end_pct: int, label: str,
+                 interval: float = 1.0, clock=time.monotonic):
+        self.task_id, self.start_pct, self.end_pct, self.label = task_id, start_pct, end_pct, label
+        self.interval, self.clock = interval, clock
+        self.started = clock()
+        self.last_update = None
+        self.last_logged_decile = -1
+        self.lock = threading.Lock()
+
+    def __call__(self, done: int, total: int) -> None:
+        now = self.clock()
+        with self.lock:
+            finished = total and done >= total
+            if not finished and self.last_update is not None and now - self.last_update < self.interval:
+                return
+            self.last_update = now
+            ratio = min(done / total, 1.0) if total else 0.0
+            elapsed = max(now - self.started, 1e-6)
+            speed = done / elapsed
+            message = (f"{self.label} : {done // (1024 * 1024)} Mo / {total // (1024 * 1024)} Mo "
+                       f"({ratio * 100:.0f} %)")
+            if speed > 0 and not finished and elapsed >= 2:
+                message += f" — {speed / (1024 * 1024):.1f} Mo/s, reste ~{_fmt_eta((total - done) / speed)}"
+            progress = self.start_pct + int(ratio * (self.end_pct - self.start_pct))
+            decile = int(ratio * 10)
+            log_it = decile > self.last_logged_decile
+            if log_it:
+                self.last_logged_decile = decile
+        _update_task(self.task_id, progress=progress, message=message)
+        if log_it:
+            logger.info(f"Tâche {self.task_id} — {message}")
+
+
 async def _step_download(ctx: _PipelineContext) -> None:
     """Étape 1 — Téléchargement S3 et contrôle de complétude (taille)."""
     _update_task(ctx.task_id, status=TaskStatus.DOWNLOADING, progress=5,
                  message=f"Téléchargement de {ctx.filename} depuis Object Storage…")
 
-    # Throttle : ne met à jour la tâche que tous les ≥2 % (ou à la fin)
-    # pour éviter des centaines de mises à jour/logs par téléchargement.
-    last_reported = {"pct": -2}
-
-    def download_progress(bytes_transferred, total):
-        """Callback de progression du téléchargement (5 % → 35 %)."""
-        pct = min(int((bytes_transferred / total) * 30) + 5, 35)
-        if pct - last_reported["pct"] < 2 and bytes_transferred < total:
-            return
-        last_reported["pct"] = pct
-        _update_task(ctx.task_id, progress=pct,
-                     message=f"Téléchargement : {bytes_transferred // (1024*1024)} Mo "
-                             f"/ {total // (1024*1024)} Mo")
+    # Progression rafraîchie chaque seconde (Mo, %, débit, temps restant) sur
+    # la plage 5 % → 35 % de la barre globale.
+    download_progress = _TransferProgress(ctx.task_id, 5, 35, "Téléchargement")
 
     # La taille est déjà connue (pré-vol) → injectée pour éviter un HEAD redondant.
     await _run_blocking(lambda: s3_service.download_from_s3(
