@@ -1,13 +1,15 @@
-# Cloud Migration Tool — VMDK → OVHcloud
+# Cloud Migration Tool — VMDK / QCOW2 → OVHcloud
 
-> **POC** pour migrer des images disque VMware (`.vmdk`) vers OVHcloud Public Cloud via Object Storage (S3-compatible), conversion QCOW2, et import automatique dans Glance.
+> **POC** pour migrer des images disque VMware (`.vmdk`) ou QCOW2 (`.qcow2`) vers OVHcloud Public Cloud via Object Storage (S3-compatible), contrôles de compatibilité, conversion QCOW2, et import automatique dans Glance.
 
 ---
 
 ## Fonctionnalités clés
 
 - 🖥️ **Upload direct navigateur → Object Storage** via URLs pré-signées (PUT simple < 5 Go, multipart parallélisé au-delà), avec **régénération des URLs** expirées et **annulation** d'upload.
-- 🔄 **Conversion VMDK → QCOW2** (`qemu-img`, compression & parallélisme configurables) puis **import Glance** avec les propriétés matérielles recommandées par OVH.
+- 💽 **Deux formats source au choix : VMDK (VMware) ou QCOW2** — le format est déduit de l'extension puis **vérifié sur le contenu réel** du fichier.
+- 🧪 **Contrôles de compatibilité** bloquants/non bloquants (signature, sous-format VMDK, backing file, chiffrement, corruption, firmware BIOS/UEFI, pilotes VirtIO, dimensionnement) — cf. [§ Compatibilité](#compatibilité-des-images-source).
+- 🔄 **Conversion → QCOW2 normalisé** (`qemu-img`, compression & parallélisme configurables), **vérification bit à bit** source ↔ QCOW2, puis **import Glance** avec les propriétés matérielles recommandées par OVH (dont UEFI) et **vérification d'intégrité** côté Glance.
 - 📊 **Suivi temps réel** de chaque migration en **SSE** (sans polling), **migration par lot** (multi-VM) et **tableau de bord** global.
 - 🏢 **Profils clients (multi-tenant MSP)** — credentials S3 + OpenStack **cloisonnés par client** au lieu d'un singleton partagé.
 - 🔒 **Intégrité SHA-256** du VMDK source et du QCOW2 (preuve de non-altération, audit).
@@ -83,7 +85,8 @@ L'UI adopte un **design clair et épuré** de type tableau de bord :
 - **Docker** et **Docker Compose** installés
 - Un **conteneur OVH Object Storage** (S3-compatible) avec des credentials (Access Key / Secret Key)
 - Un **projet OVHcloud Public Cloud** avec un utilisateur OpenStack
-- Les fichiers VMDK à migrer
+- Les images à migrer : `.vmdk` (monolithicSparse ou streamOptimized, fichier unique) ou `.qcow2` (autonome)
+- Côté backend (hors Docker) : `qemu-utils` ≥ 6 (`qemu-img`) et `prlimit` (util-linux) pour borner l'inspection des fichiers
 
 ---
 
@@ -144,7 +147,8 @@ cloud-migration-app-vmware-openstack/
 │   │   └── services/
 │   │       ├── s3_service.py    # Logique S3 (presigned URLs, multipart, CORS)
 │   │       ├── glance_service.py # Import OpenStack Glance + flavors Nova
-│   │       ├── conversion_service.py # Pipeline VMDK → QCOW2 → Glance (+ SHA-256)
+│   │       ├── conversion_service.py # Pipeline VMDK/QCOW2 → QCOW2 → Glance (+ SHA-256)
+│   │       ├── disk_inspection.py # Contrôles de compatibilité (en-têtes, qemu-img, MBR/GPT)
 │   │       ├── report_service.py # Rapport de migration HTML (souveraineté)
 │   │       └── notification_service.py # Notifications webhook / e-mail
 │   ├── tests/                   # pytest (services + routers, TestClient)
@@ -160,9 +164,9 @@ cloud-migration-app-vmware-openstack/
 │   │   │   ├── ProfileSelector.jsx  # Sélecteur de profil client (multi-tenant)
 │   │   │   ├── Notifications.jsx     # Configuration des notifications
 │   │   │   ├── Settings.jsx     # Formulaire credentials
-│   │   │   ├── Upload.jsx       # Upload VMDK (drag & drop)
+│   │   │   ├── Upload.jsx       # Upload .vmdk / .qcow2 (drag & drop)
 │   │   │   └── TaskMonitor.jsx  # Suivi des conversions (SSE, lot, rapport)
-│   │   ├── utils/               # cost.js, format.js, sovereignty.js (+ tests)
+│   │   ├── utils/               # cost.js, format.js, disk.js, sovereignty.js (+ tests)
 │   │   └── api/
 │   │       └── client.js        # Client API axios
 │   ├── package.json · tailwind.config.js · vite.config.js
@@ -177,9 +181,54 @@ cloud-migration-app-vmware-openstack/
 ## Workflow d'utilisation
 
 1. **Configurer** les credentials OVH Object Storage et OVH OpenStack dans l'étape « Configuration » (test de connexion + configuration CORS automatique du bucket).
-2. **Uploader** un fichier `.vmdk` (drag & drop ou sélection) → envoi direct vers Object Storage (PUT simple < 5 Go, multipart au-delà).
-3. **Convertir & Importer** → le backend télécharge le VMDK, le convertit en QCOW2 (compressé), ajuste éventuellement la taille virtuelle (flavor cible), puis l'importe dans Glance.
-4. **Vérifier** l'image dans votre console OVHcloud Public Cloud.
+2. **Uploader** un fichier `.vmdk` ou `.qcow2` (drag & drop ou sélection) → envoi direct vers Object Storage (PUT simple < 5 Go, multipart au-delà).
+3. **Convertir & Importer** → le backend contrôle l'image (pré-vol sur l'en-tête, puis contrôles complets), la convertit en QCOW2 normalisé (compressé), vérifie la conversion bit à bit, détecte le firmware (BIOS/UEFI), ajuste la taille virtuelle si c'est sûr, puis l'importe dans Glance et vérifie son intégrité.
+4. **Consulter** les contrôles de compatibilité dans la carte de la tâche (ou le rapport HTML) puis **vérifier** l'image dans votre console OVHcloud Public Cloud.
+
+---
+
+## Compatibilité des images source
+
+Les contrôles sont exécutés **du moins coûteux au plus coûteux** ; tout contrôle
+**bloquant** interrompt la migration avec un message explicite (visible dans l'UI,
+le rapport HTML et la notification de fin).
+
+| Étape | Contrôle | Niveau |
+|-------|----------|--------|
+| Requête | Extension `.vmdk` / `.qcow2`, nom sans `/` ni `..`, bus (`scsi`/`virtio`/`ide`), OS, firmware (`auto`/`bios`/`uefi`), tailles ≥ 0 | 400 / 422 |
+| **Pré-vol** (1 Mo lu par requête *Range*, **avant** téléchargement) | Signature réelle = extension (refus d'un raw, VHD(X), VDI… renommé) | ⛔ |
+| | VMDK : sous-format `monolithicSparse` / `streamOptimized` uniquement ; refus des VMDK **multi-fichiers** (descripteur + `-flat`/`-s001`), des **deltas de snapshot** (`parentCID`, `vmfsSparse`, `seSparse`) et des extents externes | ⛔ |
+| | QCOW2 : version 2/3 ; refus **backing file**, **data-file externe**, **chiffrement**, image marquée **corrompue**, *features* inconnues | ⛔ |
+| | QCOW2 : snapshots internes (non migrés), image *dirty* | ⚠️ |
+| Téléchargement | Taille reçue = taille annoncée par S3 (fichier complet) | ⛔ |
+| Source | `qemu-img info` (format imposé, borné CPU/mémoire via `prlimit`) : cohérence de la taille virtuelle, absence de fichier externe | ⛔ |
+| | `qemu-img check` : corruption de métadonnées ⛔ ; clusters orphelins ⚠️ | ⛔ / ⚠️ |
+| Conversion | `qemu-img compare` source ↔ QCOW2 (désactivable : `VERIFY_CONVERSION=false`) | ⛔ |
+| | QCOW2 produit autonome, taille virtuelle identique, `qemu-img check` | ⛔ |
+| Démarrage | Table de partitions MBR/GPT ; **firmware détecté** (GPT + ESP sans partition BIOS boot → UEFI) → `hw_firmware_type=uefi` + `hw_machine_type=q35` | ℹ️ / ⚠️ |
+| | Firmware forcé différent du firmware détecté ; disque sans table de partitions | ⚠️ |
+| | Windows sur bus VirtIO : pilotes `vioscsi`/`viostor`/`NetKVM` requis ; Linux : modules virtio dans l'initramfs | ⚠️ / ℹ️ |
+| Dimensionnement | `min_disk` = taille virtuelle **arrondie au Go supérieur** (Nova refuse un flavor plus petit) ; réduction (`--shrink`) **seulement si toutes les partitions tiennent** dans le disque cible, sinon taille d'origine conservée | ⚠️ |
+| Glance | Attente de l'état `active` (`GLANCE_ACTIVE_TIMEOUT_SECONDS`), refus si `killed` ; **taille + MD5 + SHA-512** de l'image stockée comparés au fichier envoyé (calculés pendant l'envoi) — image supprimée en cas d'écart | ⛔ |
+
+**Préparer une VM VMware** : consolider les snapshots, désinstaller VMware Tools,
+installer `qemu-guest-agent` et — sous Windows — les pilotes **virtio-win** avant
+l'export ; exporter en **OVF/OVA** (disque `streamOptimized`) ou en fichier unique
+(`vmware-vdiskmanager -r src.vmdk -t 0 dst.vmdk`).
+**Préparer un QCOW2** : l'aplatir s'il dépend d'un fichier de base
+(`qemu-img convert -O qcow2 src.qcow2 flat.qcow2`).
+
+> Sécurité : aucun appel à `qemu-img` n'est fait avant validation de l'en-tête en
+> Python pur ; le format est toujours imposé (`-f`) et l'inspection est bornée en
+> ressources — protection contre les images forgées (lecture de fichiers de l'hôte
+> via backing/extents, cf. CVE-2024-32498).
+
+Variables associées (`backend/.env.example`) : `VERIFY_CONVERSION`,
+`QEMU_INSPECT_CPU_SECONDS`, `QEMU_INSPECT_MEMORY_MB`, `PREFLIGHT_HEADER_BYTES`,
+`GLANCE_ACTIVE_TIMEOUT_SECONDS`.
+
+> Le préfixe S3 historique `vmdk-uploads/` est conservé pour les deux formats
+> (compatibilité avec les objets déjà uploadés).
 
 ---
 
@@ -212,8 +261,8 @@ cloud-migration-app-vmware-openstack/
 | `POST` | `/api/s3/multipart/refresh-urls` | Régénérer les URLs de parties expirées |
 | `POST` | `/api/s3/multipart/abort` | Annuler un upload multipart |
 | `POST` | `/api/s3/multipart/cleanup` | Nettoyer les uploads multipart orphelins |
-| `GET`  | `/api/s3/objects` | Lister les VMDK dans S3 |
-| `POST` | `/api/conversion/start` | Lancer une conversion |
+| `GET`  | `/api/s3/objects` | Lister les images `.vmdk` / `.qcow2` dans S3 |
+| `POST` | `/api/conversion/start` | Lancer une migration (`.vmdk` / `.qcow2`, `firmware`: auto/bios/uefi) |
 | `GET`  | `/api/conversion/tasks/{id}` | Statut d'une tâche |
 | `GET`  | `/api/conversion/tasks/{id}/events` | Flux SSE d'avancement (temps réel) |
 | `GET`  | `/api/conversion/tasks/{id}/report` | Rapport de migration (HTML imprimable / PDF) |
@@ -266,15 +315,15 @@ automatiquement au changement de profil).
 
 ## Intégrité & rapport de migration
 
-- **Empreintes SHA-256** calculées sur le **VMDK source** (après téléchargement) et
+- **Empreintes SHA-256** calculées sur le **fichier source** (VMDK/QCOW2, après téléchargement) et
   sur le **QCOW2** (juste avant l'import Glance, après resize éventuel) — preuve de
   non-altération pour l'audit. Calcul par blocs (économe en mémoire) et
   **désactivable** via `COMPUTE_CHECKSUMS=false` pour les très gros disques.
 - **Rapport HTML autonome** (`GET /api/conversion/tasks/{id}/report`, `?download=1`
   pour le téléchargement) — imprimable en PDF par le navigateur. Il rappelle la
   **résidence des données** (région OVHcloud en France/UE, conformité RGPD),
-  récapitule les tailles/dimensionnement, et inclut une section **Intégrité** avec
-  les empreintes SHA-256. Livrable client / trace d'audit.
+  récapitule les tailles/dimensionnement/firmware, et inclut une section **Intégrité** avec
+  les empreintes SHA-256 et une section **Contrôles de compatibilité**. Livrable client / trace d'audit.
 
 ---
 
@@ -312,8 +361,12 @@ cd backend && ruff check app tests && pytest -q
 cd frontend && npm test && npm run build
 ```
 
-La **CI GitHub Actions** (`.github/workflows/ci.yml`) exécute ces mêmes étapes plus
-un **scan de vulnérabilités Trivy** à chaque push / pull request.
+Les tests d'intégration `tests/test_qemu_integration.py` fabriquent de vraies
+images VMDK/QCOW2 (MBR/GPT, UEFI, backing file, snapshots, corruption) et sont
+ignorés si `qemu-img` n'est pas installé (`sudo apt install qemu-utils`).
+
+La **CI GitHub Actions** (`.github/workflows/ci.yml`) installe `qemu-utils`, exécute
+ces mêmes étapes plus un **scan de vulnérabilités Trivy** à chaque push / pull request.
 
 ---
 

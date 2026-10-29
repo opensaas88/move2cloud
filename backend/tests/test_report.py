@@ -63,3 +63,23 @@ def test_create_task_stores_metadata():
     assert task.min_disk_gb == 20
     assert task.disk_bus == "ide"
     assert task.os_type == "windows"
+
+
+def test_report_includes_compatibility_checks_escaped():
+    from app.models.schemas import CheckLevel, CompatibilityReport, SourceFormat
+
+    task = _make_completed_task()
+    task.source_format = "qcow2"
+    task.firmware = "uefi"
+    report = CompatibilityReport(source_format=SourceFormat.QCOW2, partition_table="gpt")
+    report.add("format.signature", CheckLevel.OK, "Signature QCOW2 valide")
+    report.add("guest.virtio_windows", CheckLevel.WARNING, "<script>alert(1)</script>")
+    task.compatibility = report
+    html = report_service.render_html(task)
+    cs._tasks.pop(task.task_id, None)
+    assert "Contrôles de compatibilité" in html
+    assert "Signature QCOW2 valide" in html
+    assert "<script>alert(1)</script>" not in html
+    assert "&lt;script&gt;" in html
+    assert "Taille source (QCOW2)" in html
+    assert "UEFI" in html

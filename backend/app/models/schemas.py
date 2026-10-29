@@ -4,8 +4,10 @@ Tous les modèles utilisés par l'API sont définis ici pour centraliser
 la logique de validation et la documentation OpenAPI.
 """
 
+import re
 from datetime import datetime, timezone
 from enum import Enum
+from pathlib import PurePosixPath
 from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator
@@ -34,6 +36,98 @@ class OSType(str, Enum):
     """Type de système d'exploitation du guest VM."""
     LINUX = "linux"
     WINDOWS = "windows"
+
+
+class SourceFormat(str, Enum):
+    """Formats d'image disque source acceptés pour la migration."""
+    VMDK = "vmdk"
+    QCOW2 = "qcow2"
+
+
+class DiskBus(str, Enum):
+    """Bus disque exposé à la VM par Nova (propriété Glance `hw_disk_bus`)."""
+    SCSI = "scsi"      # virtio-scsi — recommandé OVHcloud
+    VIRTIO = "virtio"  # virtio-blk
+    IDE = "ide"        # émulation legacy (Windows sans pilotes VirtIO)
+
+
+class FirmwareType(str, Enum):
+    """Firmware de démarrage de l'instance (propriété Glance `hw_firmware_type`)."""
+    AUTO = "auto"  # déduit de la table de partitions de l'image
+    BIOS = "bios"
+    UEFI = "uefi"
+
+
+class CheckLevel(str, Enum):
+    """Sévérité d'un contrôle de compatibilité."""
+    OK = "ok"
+    INFO = "info"
+    WARNING = "warning"
+    ERROR = "error"  # bloquant : la migration est interrompue
+
+
+# Extensions de fichier acceptées → format source attendu.
+SUPPORTED_DISK_EXTENSIONS: dict[str, SourceFormat] = {
+    ".vmdk": SourceFormat.VMDK,
+    ".qcow2": SourceFormat.QCOW2,
+}
+
+# Nom de fichier d'upload : caractères usuels (lettres Unicode, chiffres, espace,
+# `. _ - ( ) +`), sans séparateur de chemin ni caractère de contrôle.
+_SAFE_FILENAME_RE = re.compile(r"^[\w][\w .()+-]{0,199}$")
+
+# Caractères de contrôle interdits dans les noms (logs, en-têtes HTTP, Glance).
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def source_format_from_filename(name: str) -> SourceFormat:
+    """
+    Déduit le format source attendu à partir de l'extension du fichier.
+
+    Args:
+        name: Nom ou clé S3 du fichier (`vm.vmdk`, `uploads/vm.QCOW2`…).
+
+    Returns:
+        Le `SourceFormat` correspondant à l'extension.
+
+    Raises:
+        ValueError: si l'extension n'est pas supportée.
+
+    Example:
+        >>> source_format_from_filename("srv-web01.vmdk")
+        <SourceFormat.VMDK: 'vmdk'>
+    """
+    suffix = PurePosixPath(name).suffix.lower()
+    try:
+        return SUPPORTED_DISK_EXTENSIONS[suffix]
+    except KeyError:
+        allowed = ", ".join(SUPPORTED_DISK_EXTENSIONS)
+        raise ValueError(
+            f"Format non supporté ({suffix or 'sans extension'}) : extensions acceptées {allowed}."
+        ) from None
+
+
+def validate_upload_filename(name: str) -> str:
+    """
+    Valide un nom de fichier d'upload (anti path-traversal dans la clé S3).
+
+    Args:
+        name: Nom de fichier fourni par le client.
+
+    Returns:
+        Le nom validé (inchangé).
+
+    Raises:
+        ValueError: nom vide, avec séparateur de chemin, caractère interdit ou
+            extension non supportée.
+    """
+    if not name or not _SAFE_FILENAME_RE.fullmatch(name) or ".." in name:
+        raise ValueError(
+            "Nom de fichier invalide : utilisez lettres, chiffres, espaces et . _ - ( ) +, "
+            "sans '/' ni '..'."
+        )
+    source_format_from_filename(name)
+    return name
 
 
 # ──────────────────────────────────────────────
@@ -140,7 +234,7 @@ class NotificationStatus(BaseModel):
 
 class PresignedURLRequest(BaseModel):
     """Requête pour générer une URL pré-signée S3."""
-    filename: str = Field(..., description="Nom du fichier VMDK à uploader")
+    filename: str = Field(..., description="Nom du fichier disque (.vmdk / .qcow2) à uploader")
     content_type: str = Field(
         default="application/octet-stream",
         description="Type MIME du fichier"
@@ -189,20 +283,91 @@ class MultipartRefreshRequest(BaseModel):
 # ──────────────────────────────────────────────
 
 class ConversionRequest(BaseModel):
-    """Requête de conversion VMDK → QCOW2 + import Glance."""
-    s3_key: str = Field(..., description="Clé de l'objet VMDK dans S3")
-    image_name: str = Field(..., description="Nom de l'image dans Glance")
-    disk_format: str = Field(default="qcow2", description="Format cible")
-    min_disk_gb: int = Field(default=0, description="Taille minimale du disque en Go")
-    min_ram_mb: int = Field(default=0, description="RAM minimale en Mo")
-    disk_bus: str = Field(
-        default="scsi",
-        description="Bus disque Glance : scsi (performant OVH, recommandé), ide (compatible legacy)"
+    """
+    Requête de migration d'une image disque (VMDK ou QCOW2) vers Glance.
+
+    Le format source est déduit de l'extension de `s3_key` puis vérifié sur le
+    contenu réel du fichier (signature) par le pipeline.
+
+    Example:
+        >>> ConversionRequest(s3_key="vmdk-uploads/web01.qcow2", image_name="web01")
+    """
+    s3_key: str = Field(..., description="Clé de l'objet disque (.vmdk / .qcow2) dans S3")
+    image_name: str = Field(..., min_length=1, max_length=255, description="Nom de l'image dans Glance")
+    disk_format: str = Field(default="qcow2", description="Format cible (toujours qcow2)")
+    min_disk_gb: int = Field(default=0, ge=0, le=65536, description="Taille minimale du disque en Go")
+    min_ram_mb: int = Field(default=0, ge=0, le=16 * 1024 * 1024, description="RAM minimale en Mo")
+    disk_bus: DiskBus = Field(
+        default=DiskBus.SCSI,
+        description="Bus disque Glance : scsi (virtio-scsi, recommandé OVH), virtio (virtio-blk), ide (legacy)"
     )
-    os_type: str = Field(
-        default="linux",
+    os_type: OSType = Field(
+        default=OSType.LINUX,
         description="Type d'OS : linux ou windows (affecte les propriétés Glance)"
     )
+    firmware: FirmwareType = Field(
+        default=FirmwareType.AUTO,
+        description="Firmware de démarrage : auto (détecté via la table de partitions), bios ou uefi"
+    )
+
+    @field_validator("s3_key")
+    @classmethod
+    def _validate_s3_key(cls, value: str) -> str:
+        """Refuse les clés hors format supporté ou contenant une traversée de chemin."""
+        if not value or value.startswith("/") or ".." in value.split("/") or _CONTROL_CHARS_RE.search(value):
+            raise ValueError("Clé S3 invalide.")
+        source_format_from_filename(value)
+        return value
+
+    @field_validator("image_name")
+    @classmethod
+    def _validate_image_name(cls, value: str) -> str:
+        """Nom Glance : non vide après nettoyage, sans caractère de contrôle."""
+        cleaned = value.strip()
+        if not cleaned or _CONTROL_CHARS_RE.search(cleaned):
+            raise ValueError("Nom d'image invalide (vide ou caractères de contrôle).")
+        return cleaned
+
+    @field_validator("disk_format")
+    @classmethod
+    def _validate_disk_format(cls, value: str) -> str:
+        """Seul qcow2 est produit (format natif KVM d'OVHcloud)."""
+        if value != "qcow2":
+            raise ValueError("Seul le format cible qcow2 est supporté.")
+        return value
+
+
+class CompatibilityCheck(BaseModel):
+    """Résultat d'un contrôle de compatibilité unitaire."""
+    code: str = Field(..., description="Identifiant stable du contrôle (ex. vmdk.create_type)")
+    level: CheckLevel
+    message: str
+
+
+class CompatibilityReport(BaseModel):
+    """Synthèse des contrôles de compatibilité source → OVHcloud."""
+    source_format: Optional[SourceFormat] = None
+    virtual_size_bytes: Optional[int] = None
+    vmdk_create_type: Optional[str] = None
+    vmdk_adapter_type: Optional[str] = None
+    qcow2_version: Optional[int] = None
+    partition_table: Optional[str] = Field(default=None, description="mbr | gpt | none")
+    detected_firmware: Optional[FirmwareType] = None
+    checks: list[CompatibilityCheck] = Field(default_factory=list)
+
+    def add(self, code: str, level: CheckLevel, message: str) -> None:
+        """Ajoute un contrôle au rapport."""
+        self.checks.append(CompatibilityCheck(code=code, level=level, message=message))
+
+    @property
+    def errors(self) -> list[CompatibilityCheck]:
+        """Contrôles bloquants."""
+        return [c for c in self.checks if c.level == CheckLevel.ERROR]
+
+    @property
+    def warnings(self) -> list[CompatibilityCheck]:
+        """Contrôles non bloquants nécessitant l'attention de l'opérateur."""
+        return [c for c in self.checks if c.level == CheckLevel.WARNING]
 
 
 class TaskInfo(BaseModel):
@@ -219,17 +384,22 @@ class TaskInfo(BaseModel):
     updated_at: str = Field(default_factory=_utc_now_iso, description="Dernière mise à jour (ISO UTC)")
     # Métadonnées de migration (pour le rapport et le dimensionnement)
     region: Optional[str] = Field(default=None, description="Région OVH de destination")
-    source_size_bytes: Optional[int] = Field(default=None, description="Taille du VMDK source")
+    source_size_bytes: Optional[int] = Field(default=None, description="Taille du fichier source")
     qcow2_size_bytes: Optional[int] = Field(default=None, description="Taille du QCOW2 généré")
     min_disk_gb: Optional[int] = None
     min_ram_mb: Optional[int] = None
     disk_bus: Optional[str] = None
     os_type: Optional[str] = None
+    # Format source (vmdk / qcow2) et firmware retenu pour l'image Glance
+    source_format: Optional[str] = Field(default=None, description="Format source (vmdk/qcow2)")
+    firmware: Optional[str] = Field(default=None, description="Firmware demandé puis retenu (auto/bios/uefi)")
+    # Contrôles de compatibilité (pré-vol, source, conversion, démarrage)
+    compatibility: Optional[CompatibilityReport] = None
     # Profil client (multi-tenant MSP) à l'origine de la migration
     profile: Optional[str] = Field(default=None, description="Profil client actif")
     # Empreintes d'intégrité (preuve de non-altération, audit)
     source_sha256: Optional[str] = Field(
-        default=None, description="SHA-256 du VMDK source téléchargé"
+        default=None, description="SHA-256 du fichier source (VMDK/QCOW2) téléchargé"
     )
     qcow2_sha256: Optional[str] = Field(
         default=None, description="SHA-256 du QCOW2 généré"

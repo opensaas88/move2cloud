@@ -58,3 +58,18 @@ def test_eviction_removes_only_old_terminal(monkeypatch):
 
 def test_get_task_unknown_returns_none():
     assert cs.get_task("does-not-exist") is None
+
+
+def test_build_qemu_cmd_forces_source_format(monkeypatch):
+    monkeypatch.setattr(settings, "qemu_compress", True)
+    cmd = cs._build_qemu_cmd("in.qcow2", "out.qcow2", "qcow2")
+    assert cmd[:6] == ["qemu-img", "convert", "-f", "qcow2", "-O", "qcow2"]
+
+
+def test_create_task_records_source_format_and_firmware():
+    task = cs.create_conversion_task(s3_key="up/web.qcow2", image_name="img", firmware="uefi")
+    try:
+        assert task.source_format == "qcow2"
+        assert task.firmware == "uefi"
+    finally:
+        cs._tasks.pop(task.task_id, None)

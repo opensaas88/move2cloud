@@ -3,8 +3,8 @@
  *
  * Organise le workflow en 3 étapes :
  *   1. Configuration (credentials S3 + OVH)
- *   2. Upload (envoi du VMDK vers S3)
- *   3. Conversion & Import (VMDK → QCOW2 → Glance)
+ *   2. Upload (envoi de l'image .vmdk ou .qcow2 vers S3)
+ *   3. Conversion & Import (VMDK / QCOW2 → QCOW2 contrôlé → Glance)
  *
  * Look & feel : tableau de bord clair et épuré (cartes blanches,
  * ombres douces, badges d'icônes arrondis, accent vert émeraude).
@@ -25,7 +25,7 @@ import { getAuthConfig, getCurrentUser, logout } from './api/client'
 // Définition des étapes du workflow
 const TABS = [
   { id: 'settings',   label: 'Configuration', hint: 'Credentials S3 & OpenStack', icon: SettingsIcon },
-  { id: 'upload',     label: 'Upload VMDK',   hint: 'Envoi vers Object Storage',  icon: Upload },
+  { id: 'upload',     label: 'Upload disque', hint: 'Envoi vers Object Storage',  icon: Upload },
   { id: 'conversion', label: 'Conversion',    hint: 'QCOW2 → Glance',             icon: Workflow },
 ]
 
@@ -107,7 +107,7 @@ export default function App() {
               <h1 className="text-[15px] font-bold text-gray-900 tracking-tight">
                 Cloud Migration
               </h1>
-              <p className="text-xs text-gray-400">VMware VMDK → OVHcloud</p>
+              <p className="text-xs text-gray-400">VMDK / QCOW2 → OVHcloud</p>
             </div>
           </div>
 
@@ -155,8 +155,9 @@ export default function App() {
           </h2>
           <p className="text-[15px] text-gray-400 mt-2 max-w-md mx-auto">
             Migrez vos images VMware{' '}
-            <span className="font-mono text-gray-500">.vmdk</span> vers OVHcloud
-            Public Cloud — Object Storage, conversion QCOW2 et import Glance.
+            <span className="font-mono text-gray-500">.vmdk</span> ou{' '}
+            <span className="font-mono text-gray-500">.qcow2</span> vers OVHcloud
+            Public Cloud — Object Storage, contrôles de compatibilité, conversion QCOW2 et import Glance.
           </p>
         </div>
 

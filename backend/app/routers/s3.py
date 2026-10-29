@@ -1,5 +1,6 @@
 """
-Router S3 — Endpoints pour l'upload de fichiers VMDK vers OVHcloud Object Storage.
+Router S3 — Endpoints pour l'upload d'images disque (.vmdk / .qcow2) vers
+OVHcloud Object Storage.
 L'upload se fait directement depuis le navigateur via des URLs pré-signées,
 ce qui évite de faire transiter les fichiers volumineux par le backend.
 
@@ -19,11 +20,13 @@ from fastapi import APIRouter, HTTPException
 
 from app.config import MULTIPART_CHUNK_SIZE, config_store, settings
 from app.models.schemas import (
+    SUPPORTED_DISK_EXTENSIONS,
     MultipartCompleteRequest,
     MultipartInitResponse,
     MultipartRefreshRequest,
     PresignedURLRequest,
     PresignedURLResponse,
+    validate_upload_filename,
 )
 from app.services import s3_service
 
@@ -35,6 +38,20 @@ MULTIPART_THRESHOLD = 5 * 1024 * 1024 * 1024
 
 # Taille maximale acceptée (validation serveur), dérivée de la config.
 MAX_UPLOAD_SIZE = settings.max_upload_size_gb * 1024 * 1024 * 1024
+
+
+def _validate_filename(filename: str):
+    """
+    Rejette les noms de fichier hors formats supportés (.vmdk / .qcow2) ou
+    pouvant détourner la clé S3 (séparateurs de chemin, `..`).
+
+    Raises:
+        HTTPException: 400 si le nom est invalide.
+    """
+    try:
+        validate_upload_filename(filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _validate_upload_size(file_size: int | None):
@@ -66,12 +83,8 @@ async def get_presigned_url(request: PresignedURLRequest):
             detail="Configurez d'abord les credentials Object Storage dans les paramètres."
         )
 
-    # Valider l'extension du fichier
-    if not request.filename.lower().endswith(".vmdk"):
-        raise HTTPException(
-            status_code=400,
-            detail="Seuls les fichiers .vmdk sont acceptés."
-        )
+    # Valider le nom et l'extension du fichier (.vmdk / .qcow2)
+    _validate_filename(request.filename)
 
     _validate_upload_size(request.file_size)
 
@@ -103,11 +116,7 @@ async def init_multipart_upload(request: PresignedURLRequest):
             detail="Configurez d'abord les credentials Object Storage."
         )
 
-    if not request.filename.lower().endswith(".vmdk"):
-        raise HTTPException(
-            status_code=400,
-            detail="Seuls les fichiers .vmdk sont acceptés."
-        )
+    _validate_filename(request.filename)
 
     if request.file_size is None or request.file_size <= 0:
         raise HTTPException(
@@ -200,9 +209,9 @@ async def cleanup_multipart(older_than_hours: int = 24):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/objects", summary="Lister les fichiers VMDK dans S3")
+@router.get("/objects", summary="Lister les images disque (.vmdk / .qcow2) dans S3")
 async def list_objects():
-    """Liste tous les fichiers .vmdk présents dans le bucket S3."""
+    """Liste toutes les images disque (.vmdk / .qcow2) présentes dans le bucket S3."""
     if config_store.s3 is None:
         raise HTTPException(status_code=400, detail="Credentials Object Storage non configurées.")
 
@@ -223,5 +232,5 @@ async def get_upload_config():
         "multipart_threshold": MULTIPART_THRESHOLD,
         "chunk_size": MULTIPART_CHUNK_SIZE,
         "max_file_size": MAX_UPLOAD_SIZE,
-        "allowed_extensions": [".vmdk"],
+        "allowed_extensions": list(SUPPORTED_DISK_EXTENSIONS),
     }

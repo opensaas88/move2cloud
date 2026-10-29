@@ -130,7 +130,7 @@ export const refreshMultipartUrls = (s3Key, uploadId, numParts) =>
     num_parts: numParts,
   })
 
-/** Lister les fichiers VMDK dans S3 */
+/** Lister les images disque (.vmdk / .qcow2) dans S3 */
 export const listS3Objects = () =>
   api.get('/s3/objects')
 
@@ -139,11 +139,15 @@ export const getUploadConfig = () =>
   api.get('/s3/config')
 
 // ──────────────────────────────────────────────
-//  Conversion (VMDK → QCOW2 → Glance)
+//  Conversion (VMDK / QCOW2 → QCOW2 → Glance)
 // ──────────────────────────────────────────────
 
 /** Lancer une conversion */
-export const startConversion = (s3Key, imageName, minDiskGb = 0, minRamMb = 0, diskBus = 'scsi', osType = 'linux') =>
+/**
+ * Lancer une migration (source .vmdk ou .qcow2 → Glance).
+ * @param {string} firmware - 'auto' (détection BIOS/UEFI), 'bios' ou 'uefi'
+ */
+export const startConversion = (s3Key, imageName, minDiskGb = 0, minRamMb = 0, diskBus = 'scsi', osType = 'linux', firmware = 'auto') =>
   api.post('/conversion/start', {
     s3_key: s3Key,
     image_name: imageName,
@@ -151,6 +155,7 @@ export const startConversion = (s3Key, imageName, minDiskGb = 0, minRamMb = 0, d
     min_ram_mb: minRamMb,
     disk_bus: diskBus,
     os_type: osType,
+    firmware,
   })
 
 /** Récupérer le statut d'une tâche (polling de secours) */

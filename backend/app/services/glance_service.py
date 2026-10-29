@@ -8,11 +8,18 @@ Propriétés critiques pour OVH :
   - hw_scsi_model: virtio-scsi → Pilote paravirtualisé
   - disk_format: qcow2       → Format natif QEMU/KVM
   - container_format: bare   → Pas de conteneur supplémentaire
+  - hw_firmware_type: uefi + hw_machine_type: q35 → images UEFI (GPT + ESP)
+
+Après upload, l'image est attendue à l'état `active` puis son intégrité est
+vérifiée (taille, MD5 `checksum` et multihash `os_hash_value` calculés côté
+client pendant l'envoi, sans relecture du fichier).
 """
 
+import hashlib
 import logging
 import os
 import threading
+import time
 
 import openstack
 import requests
@@ -25,7 +32,7 @@ from tenacity import (
     wait_exponential,
 )
 
-from app.config import config_store
+from app.config import config_store, settings
 from app.models.schemas import OVHCredentials
 
 logger = logging.getLogger(__name__)
@@ -104,6 +111,114 @@ def _get_openstack_connection(creds: OVHCredentials | None = None):
             raise
 
 
+# États Glance terminaux en échec (l'image ne deviendra jamais active).
+_GLANCE_FAILED_STATUSES = {"killed", "deleted", "pending_delete", "deactivated"}
+# Intervalle de sondage de l'état de l'image (s). Surchargé dans les tests.
+_POLL_INTERVAL_SECONDS = 5
+
+
+class GlanceIntegrityError(RuntimeError):
+    """L'image stockée par Glance ne correspond pas au fichier envoyé."""
+
+
+class _HashingReader:
+    """
+    Enveloppe de fichier calculant MD5 + SHA-512 au fil de la lecture.
+
+    Permet de vérifier `checksum` / `os_hash_value` renvoyés par Glance sans
+    relire un QCOW2 de plusieurs dizaines de Go.
+    """
+
+    def __init__(self, handle, size: int):
+        self._handle = handle
+        self._size = size
+        self.md5 = hashlib.md5(usedforsecurity=False)
+        self.sha512 = hashlib.sha512()
+
+    def __len__(self) -> int:
+        return self._size
+
+    def read(self, size: int = -1) -> bytes:
+        """Lit un bloc et met à jour les empreintes."""
+        chunk = self._handle.read(size)
+        if chunk:
+            self.md5.update(chunk)
+            self.sha512.update(chunk)
+        return chunk
+
+
+def build_hardware_properties(disk_bus: str, os_type: str, firmware: str = "bios") -> dict:
+    """
+    Propriétés matérielles Glance appliquées à l'image importée.
+
+    Args:
+        disk_bus: "scsi" (virtio-scsi, recommandé OVH), "virtio" ou "ide".
+        os_type: "linux" ou "windows".
+        firmware: "bios" ou "uefi" (UEFI → machine q35, requise par OVHcloud).
+
+    Returns:
+        Dictionnaire de propriétés `hw_*` / `os_type`.
+
+    Example:
+        >>> build_hardware_properties("scsi", "linux", "uefi")["hw_machine_type"]
+        'q35'
+    """
+    props = {
+        "hw_disk_bus": disk_bus,
+        "hw_vif_model": "virtio",
+        "hw_qemu_guest_agent": "yes",
+        "os_type": os_type,
+    }
+    if disk_bus == "scsi":
+        props["hw_scsi_model"] = "virtio-scsi"
+    if firmware == "uefi":
+        props["hw_firmware_type"] = "uefi"
+        props["hw_machine_type"] = "q35"
+    return props
+
+
+def _wait_until_active(conn, image_id: str, timeout: int):
+    """
+    Attend que l'image Glance devienne `active`.
+
+    Returns:
+        L'image (éventuellement encore non active si le délai est écoulé).
+
+    Raises:
+        RuntimeError: Glance a rejeté l'image (killed, deleted…).
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        image = conn.image.get_image(image_id)
+        if image.status == "active":
+            return image
+        if image.status in _GLANCE_FAILED_STATUSES:
+            raise RuntimeError(f"Glance a rejeté l'image {image_id} (statut : {image.status}).")
+        if time.monotonic() >= deadline:
+            return image
+        time.sleep(_POLL_INTERVAL_SECONDS)
+
+
+def verify_image_integrity(image, file_size: int, reader: _HashingReader) -> None:
+    """
+    Compare taille et empreintes de l'image Glance au fichier envoyé.
+
+    Raises:
+        GlanceIntegrityError: taille, MD5 ou multihash différents.
+    """
+    if image.size is not None and int(image.size) != file_size:
+        raise GlanceIntegrityError(
+            f"Taille Glance ({image.size} o) différente du QCOW2 envoyé ({file_size} o)."
+        )
+    checksum = getattr(image, "checksum", None)
+    if checksum and checksum != reader.md5.hexdigest():
+        raise GlanceIntegrityError("Empreinte MD5 Glance différente du QCOW2 envoyé.")
+    hash_algo = getattr(image, "hash_algo", None) or getattr(image, "os_hash_algo", None)
+    hash_value = getattr(image, "hash_value", None) or getattr(image, "os_hash_value", None)
+    if hash_algo == "sha512" and hash_value and hash_value != reader.sha512.hexdigest():
+        raise GlanceIntegrityError("Empreinte SHA-512 Glance différente du QCOW2 envoyé.")
+
+
 def upload_to_glance(
     qcow2_path: str,
     image_name: str,
@@ -113,21 +228,29 @@ def upload_to_glance(
     os_type: str = "linux",
     progress_callback=None,
     creds: OVHCredentials | None = None,
+    firmware: str = "bios",
 ) -> str:
     """
-    Crée une image dans Glance et upload le fichier QCOW2.
+    Crée une image dans Glance, upload le fichier QCOW2 et vérifie son intégrité.
 
     Args:
         qcow2_path: Chemin local du fichier QCOW2
         image_name: Nom de l'image dans Glance
         min_disk_gb: Taille minimale du disque (Go)
         min_ram_mb: RAM minimale (Mo)
-        disk_bus: Bus disque (ide ou scsi)
+        disk_bus: Bus disque (scsi, virtio ou ide)
+        os_type: Type d'OS (linux ou windows)
         progress_callback: Fonction optionnelle (bytes_sent, total)
         creds: Credentials OVH à utiliser (snapshot de tâche) ; profil actif si None.
+        firmware: "bios" ou "uefi" (cf. `build_hardware_properties`).
 
     Returns:
         L'ID de l'image Glance créée
+
+    Raises:
+        GlanceIntegrityError: l'image stockée diffère du fichier envoyé
+            (l'image partielle est alors supprimée).
+        RuntimeError: upload refusé ou image rejetée par Glance.
     """
     conn = _get_openstack_connection(creds)
 
@@ -149,18 +272,12 @@ def upload_to_glance(
         logger.info(f"Image Glance créée avec l'ID : {image_id}")
 
         # Étape 1b : Appliquer les propriétés matérielles OVHcloud
-        # - hw_disk_bus : scsi (recommandé OVH) ou ide (legacy)
+        # - hw_disk_bus : scsi (recommandé OVH), virtio ou ide (legacy)
         # - hw_vif_model : virtio pour la performance réseau KVM
         # - os_type : linux ou windows (affecte le boot et les drivers)
         # - hw_qemu_guest_agent : active le monitoring OVHcloud
-        hw_props = {
-            "hw_disk_bus": disk_bus,
-            "hw_vif_model": "virtio",
-            "hw_qemu_guest_agent": "yes",
-            "os_type": os_type,
-        }
-        if disk_bus == "scsi":
-            hw_props["hw_scsi_model"] = "virtio-scsi"
+        # - hw_firmware_type / hw_machine_type : images UEFI
+        hw_props = build_hardware_properties(disk_bus, os_type, firmware)
 
         conn.image.update_image(image_id, **hw_props)
         logger.info(f"Propriétés Glance OVHcloud appliquées : {hw_props}")
@@ -193,13 +310,15 @@ def upload_to_glance(
         logger.info(f"Upload REST vers {upload_url} ({file_size} octets)")
 
         with open(qcow2_path, "rb") as f:
+            reader = _HashingReader(f, file_size)
             resp = requests.put(
                 upload_url,
                 headers={
                     "X-Auth-Token": token,
                     "Content-Type": "application/octet-stream",
+                    "Content-Length": str(file_size),
                 },
-                data=f,
+                data=reader,
                 timeout=7200,  # 2h max pour les gros fichiers
             )
 
@@ -210,8 +329,10 @@ def upload_to_glance(
 
         logger.info(f"Upload REST terminé (HTTP {resp.status_code})")
 
-        # Étape 3 : Vérifier que l'image est active
-        updated_image = conn.image.get_image(image_id)
+        # Étape 3 : Attendre l'état active puis vérifier l'intégrité
+        updated_image = _wait_until_active(
+            conn, image_id, settings.glance_active_timeout_seconds
+        )
         logger.info(
             f"Image Glance {image_id} — statut : {updated_image.status}, "
             f"taille : {updated_image.size} octets"
@@ -222,6 +343,9 @@ def upload_to_glance(
                 f"L'image n'est pas encore active (statut: {updated_image.status}). "
                 "Elle sera disponible après traitement par Glance."
             )
+        else:
+            verify_image_integrity(updated_image, file_size, reader)
+            logger.info(f"Intégrité de l'image Glance {image_id} vérifiée (taille + empreintes)")
 
         return image_id
 

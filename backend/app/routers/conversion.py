@@ -26,13 +26,17 @@ _background_tasks: set = set()
 @router.post(
     "/start",
     response_model=TaskInfo,
-    summary="Lancer une conversion VMDK → QCOW2 + import Glance",
+    summary="Lancer une migration VMDK/QCOW2 → QCOW2 + import Glance",
 )
 async def start_conversion(request: ConversionRequest):
     """
-    Crée une tâche de conversion et la lance en arrière-plan.
-    Retourne immédiatement les informations de la tâche (task_id)
-    pour permettre au frontend de suivre la progression via polling.
+    Crée une tâche de migration (source .vmdk ou .qcow2) et la lance en
+    arrière-plan. Retourne immédiatement les informations de la tâche
+    (task_id) ; la progression et les contrôles de compatibilité sont suivis
+    via SSE (`/tasks/{id}/events`) ou polling.
+
+    La requête est validée par `ConversionRequest` (extension supportée, pas
+    de traversée de chemin, bus/OS/firmware énumérés) → 422 sinon.
     """
     # Vérifier que les credentials sont configurées
     if not config_store.is_configured:
@@ -49,8 +53,9 @@ async def start_conversion(request: ConversionRequest):
             image_name=request.image_name,
             min_disk_gb=request.min_disk_gb,
             min_ram_mb=request.min_ram_mb,
-            disk_bus=request.disk_bus,
-            os_type=request.os_type,
+            disk_bus=request.disk_bus.value,
+            os_type=request.os_type.value,
+            firmware=request.firmware.value,
         )
 
         # Snapshot des credentials du profil actif AU MOMENT de la requête :
@@ -68,10 +73,11 @@ async def start_conversion(request: ConversionRequest):
                 image_name=request.image_name,
                 min_disk_gb=request.min_disk_gb,
                 min_ram_mb=request.min_ram_mb,
-                disk_bus=request.disk_bus,
-                os_type=request.os_type,
+                disk_bus=request.disk_bus.value,
+                os_type=request.os_type.value,
                 s3_creds=s3_creds,
                 ovh_creds=ovh_creds,
+                firmware=request.firmware.value,
             )
         )
         _background_tasks.add(bg_task)

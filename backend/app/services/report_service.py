@@ -66,8 +66,47 @@ def _row(label: str, value: str) -> str:
     )
 
 
+# Libellés FR des niveaux de contrôle de compatibilité (ordre d'affichage).
+_CHECK_LEVEL_LABELS = {"error": "⛔ Bloquant", "warning": "⚠️ Attention", "info": "ℹ️ Info", "ok": "✅ OK"}
+
+
+def _compatibility_section(task: TaskInfo) -> str:
+    """
+    Section HTML des contrôles de compatibilité (vide si non disponibles).
+
+    Toutes les valeurs dynamiques sont échappées (`escape`) : les messages
+    peuvent contenir des noms issus du fichier source.
+    """
+    report = task.compatibility
+    if report is None or not report.checks:
+        return ""
+    order = list(_CHECK_LEVEL_LABELS)
+    checks = sorted(report.checks, key=lambda c: order.index(c.level.value))
+    rows = "".join(
+        f'<tr><th>{escape(_CHECK_LEVEL_LABELS[c.level.value])}</th>'
+        f'<td class="txt">{escape(c.message)}</td></tr>'
+        for c in checks
+    )
+    facts = " · ".join(escape(str(v)) for v in (
+        report.source_format.value.upper() if report.source_format else None,
+        report.vmdk_create_type, report.partition_table and report.partition_table.upper(),
+        task.firmware and task.firmware.upper(),
+    ) if v)
+    return f"""<h2 class="sec">🧪 Contrôles de compatibilité</h2>
+  <p class="sub2">Vérifications du format source, de la conversion et du démarrage sur OVHcloud ({facts}).</p>
+  <table>{rows}</table>"""
+
+
 def render_html(task: TaskInfo) -> str:
-    """Construit le rapport de migration au format HTML autonome."""
+    """
+    Construit le rapport de migration au format HTML autonome.
+
+    Args:
+        task: tâche de migration (terminée ou non).
+
+    Returns:
+        Document HTML complet (styles inline), imprimable en PDF.
+    """
     city, country = _region_location(task.region)
     region_label = f"OVHcloud {task.region.upper()} — {city} ({country})" if task.region else f"OVHcloud ({country})"
     duration = _fmt_duration(task.created_at, task.updated_at)
@@ -93,12 +132,13 @@ def render_html(task: TaskInfo) -> str:
         rows_list.append(_row("Client / profil", task.profile))
     rows_list += [
         _row("Fichier source (Object Storage)", task.s3_key or "—"),
-        _row("Taille source (VMDK)", _fmt_size(task.source_size_bytes)),
+        _row(f"Taille source ({(task.source_format or 'vmdk').upper()})", _fmt_size(task.source_size_bytes)),
         _row("Image cible (Glance)", task.image_name or "—"),
         _row("ID image Glance", task.glance_image_id or "—"),
         _row("Taille convertie (QCOW2)", _fmt_size(task.qcow2_size_bytes)),
         _row("Dimensionnement", flavor_str),
         _row("Bus disque / OS", f"{task.disk_bus or '—'} / {task.os_type or '—'}"),
+        _row("Firmware de démarrage", (task.firmware or "—").upper()),
         _row("Région d'hébergement", region_label),
         _row("Créée le", task.created_at),
         _row("Terminée le", task.updated_at),
@@ -111,7 +151,9 @@ def render_html(task: TaskInfo) -> str:
     # Empreintes d'intégrité (preuve de non-altération) — section dédiée si dispo.
     integrity_rows = ""
     if task.source_sha256:
-        integrity_rows += _row("SHA-256 source (VMDK)", task.source_sha256)
+        integrity_rows += _row(
+            f"SHA-256 source ({(task.source_format or 'vmdk').upper()})", task.source_sha256
+        )
     if task.qcow2_sha256:
         integrity_rows += _row("SHA-256 image (QCOW2)", task.qcow2_sha256)
 
@@ -135,13 +177,14 @@ def render_html(task: TaskInfo) -> str:
   th, td {{ text-align: left; padding: 9px 12px; border-bottom: 1px solid #f0f0f0; vertical-align: top; }}
   th {{ width: 38%; color: #374151; font-weight: 600; }}
   td {{ color: #111827; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }}
+  td.txt {{ font-family: inherit; word-break: normal; }}
   footer {{ margin-top: 28px; color: #9ca3af; font-size: 11px; }}
   @media print {{ body {{ margin: 0; }} .noprint {{ display: none; }} }}
 </style>
 </head>
 <body>
   <h1>Rapport de migration</h1>
-  <p class="sub">VMware VMDK → OVHcloud Public Cloud (Glance) · généré le {escape(task.updated_at)}</p>
+  <p class="sub">{escape((task.source_format or 'vmdk').upper())} → OVHcloud Public Cloud (Glance) · généré le {escape(task.updated_at)}</p>
 
   <div class="sov">
     <strong>🔒 Souveraineté des données</strong>
@@ -155,6 +198,8 @@ def render_html(task: TaskInfo) -> str:
   <p class="sub2">Empreintes cryptographiques SHA-256 calculées lors de la migration —
   permettent de prouver que les fichiers n'ont pas été altérés pendant le transfert et la conversion.</p>
   <table>{integrity_rows}</table>''' if integrity_rows else ''}
+
+  {_compatibility_section(task)}
 
   <footer>
     Document généré automatiquement par Cloud Migration Tool. Les éléments ci-dessus
