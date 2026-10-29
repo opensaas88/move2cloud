@@ -29,6 +29,20 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 > Slack/Teams + e-mail SMTP), **profils clients multi-tenant** (cloisonnement des
 > credentials). Pistes de suite dans la section **§7 Évolutions à venir**.
 >
+> ✅ **Déjà implémentés — lot « compatibilité multi-format »** : source **VMDK ou
+> QCOW2**, contrôle de signature au **pré-vol** (Range S3), refus des VMDK
+> multi-fichiers / deltas et des QCOW2 avec backing file / data-file / chiffrement,
+> `qemu-img info/check` bornés (`prlimit`), `qemu-img compare` après conversion,
+> détection **BIOS/UEFI** (MBR/GPT), `min_disk` arrondi au Go supérieur, réduction
+> de taille **uniquement si les partitions tiennent**, attente `active` + vérification
+> **taille/MD5/SHA-512** dans Glance, validation stricte des requêtes.
+> ✅ **Explorateur de buckets** (VMware / Proxmox) + endpoint de **pré-vérification**.
+> ✅ **Archives OVA et sauvegardes vzdump** (lecteur VMA intégré, manifeste / MD5 vérifiés).
+> Pistes : migration des **disques secondaires** en volumes Block Storage (Cinder),
+> restauration depuis **Proxmox Backup Server**, inspection
+> invitée via **libguestfs** (`virt-inspector` : OS, pilotes virtio, fstab),
+> injection automatique des pilotes (`virt-v2v`).
+>
 > ⏳ **Reportés (ré-architecture, hors périmètre d'une itération sûre)** :
 > file de tâches distribuée **Celery/Redis** + persistance (P1, §4) — remplacerait
 > le modèle in-memory actuel qui fonctionne ; **conversion en streaming** sans

@@ -35,7 +35,7 @@ async def lifespan(app: FastAPI):
     """Gestion du cycle de vie de l'application."""
     logger.info("═" * 60)
     logger.info("  Cloud Migration Tool — Démarrage")
-    logger.info("  VMDK → QCOW2 → OVHcloud Glance")
+    logger.info("  VMDK / QCOW2 → QCOW2 → OVHcloud Glance")
     logger.info("═" * 60)
     yield
     logger.info("Cloud Migration Tool — Arrêt")
@@ -47,8 +47,9 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Cloud Migration Tool",
     description=(
-        "API de migration d'images disque VMware (.vmdk) vers OVHcloud Public Cloud. "
-        "Upload vers S3, conversion en QCOW2, import dans Glance."
+        "API de migration d'images disque VMware (.vmdk) ou QCOW2 (.qcow2) vers "
+        "OVHcloud Public Cloud. Upload vers S3, contrôles de compatibilité, "
+        "conversion en QCOW2 normalisé, import dans Glance avec vérification d'intégrité."
     ),
     version="1.0.0",
     lifespan=lifespan,

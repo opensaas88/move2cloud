@@ -1,5 +1,7 @@
 /**
- * Upload — Composant d'upload de fichiers VMDK vers OVHcloud Object Storage.
+ * Upload — Composant d'upload d'images disque (.vmdk, .qcow2) ou d'archives de
+ * VM (.ova VMware, sauvegardes Proxmox vzdump .vma[.zst|.gz|.lzo]) vers
+ * OVHcloud Object Storage.
  *
  * Architecture d'upload :
  *   - Fichiers < 5 Go : URL pré-signée PUT simple
@@ -20,6 +22,7 @@ import {
   abortMultipartUpload, refreshMultipartUrls, uploadToS3Direct, uploadMultipart
 } from '../api/client'
 import { formatSize, formatSpeed, formatDuration } from '../utils/format'
+import { DISK_ACCEPT, FORMAT_LABELS, diskFormatOf, validateDiskFileName } from '../utils/disk'
 
 // Seuil pour basculer en multipart (5 Go)
 const MULTIPART_THRESHOLD = 5 * 1024 * 1024 * 1024
@@ -68,28 +71,27 @@ export default function UploadPanel({ onFileUploaded }) {
     setDragOver(false)
   }, [])
 
+  // Accepte le fichier s'il est valide (format + nom), sinon affiche l'erreur.
+  const acceptFile = useCallback((candidate) => {
+    if (!candidate) return
+    const problem = validateDiskFileName(candidate.name)
+    if (problem) {
+      setError(problem)
+      return
+    }
+    setFile(candidate)
+    setStatus('idle')
+    setError('')
+  }, [])
+
   const handleDrop = useCallback((e) => {
     e.preventDefault()
     setDragOver(false)
-    const droppedFile = e.dataTransfer.files[0]
-    if (droppedFile && droppedFile.name.toLowerCase().endsWith('.vmdk')) {
-      setFile(droppedFile)
-      setStatus('idle')
-      setError('')
-    } else {
-      setError('Seuls les fichiers .vmdk sont acceptés.')
-    }
-  }, [])
+    acceptFile(e.dataTransfer.files[0])
+  }, [acceptFile])
 
   // ── Sélection de fichier via input ────────
-  const handleFileSelect = (e) => {
-    const selected = e.target.files[0]
-    if (selected) {
-      setFile(selected)
-      setStatus('idle')
-      setError('')
-    }
-  }
+  const handleFileSelect = (e) => acceptFile(e.target.files[0])
 
   // ── Annulation de l'upload ────────────────
   const handleCancel = () => {
@@ -227,7 +229,7 @@ export default function UploadPanel({ onFileUploaded }) {
         <input
           ref={fileInputRef}
           type="file"
-          accept=".vmdk"
+          accept={DISK_ACCEPT}
           onChange={handleFileSelect}
           className="hidden"
         />
@@ -241,7 +243,10 @@ export default function UploadPanel({ onFileUploaded }) {
             </div>
             <div>
               <p className="text-sm font-semibold text-gray-700">
-                Glissez votre fichier <span className="text-brand-600 font-mono">.vmdk</span> ici
+                Glissez votre fichier <span className="text-brand-600 font-mono">.vmdk</span>,{' '}
+                <span className="text-brand-600 font-mono">.qcow2</span>,{' '}
+                <span className="text-brand-600 font-mono">.ova</span> ou{' '}
+                <span className="text-brand-600 font-mono">vzdump .vma</span> ici
               </p>
               <p className="text-xs text-gray-400 mt-1">
                 ou cliquez pour parcourir — Upload direct vers OVH Object Storage
@@ -258,7 +263,8 @@ export default function UploadPanel({ onFileUploaded }) {
               <div className="text-left">
                 <p className="text-sm font-semibold text-gray-900 font-mono">{file.name}</p>
                 <p className="text-xs text-gray-400">
-                  {formatSize(file.size)}
+                  <span className="font-semibold text-gray-500">{FORMAT_LABELS[diskFormatOf(file.name)]}</span>
+                  {' · '}{formatSize(file.size)}
                   {file.size > MULTIPART_THRESHOLD
                     ? ' — Upload multipart activé'
                     : ' — Upload direct PUT'}

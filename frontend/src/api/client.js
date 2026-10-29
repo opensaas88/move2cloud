@@ -130,7 +130,7 @@ export const refreshMultipartUrls = (s3Key, uploadId, numParts) =>
     num_parts: numParts,
   })
 
-/** Lister les fichiers VMDK dans S3 */
+/** Lister les images disque (.vmdk / .qcow2) dans S3 */
 export const listS3Objects = () =>
   api.get('/s3/objects')
 
@@ -139,11 +139,16 @@ export const getUploadConfig = () =>
   api.get('/s3/config')
 
 // ──────────────────────────────────────────────
-//  Conversion (VMDK → QCOW2 → Glance)
+//  Conversion (VMDK / QCOW2 → QCOW2 → Glance)
 // ──────────────────────────────────────────────
 
 /** Lancer une conversion */
-export const startConversion = (s3Key, imageName, minDiskGb = 0, minRamMb = 0, diskBus = 'scsi', osType = 'linux') =>
+/**
+ * Lancer une migration (source .vmdk ou .qcow2 → Glance).
+ * @param {string} firmware - 'auto' (détection BIOS/UEFI), 'bios' ou 'uefi'
+ * @param {string|null} bucket - bucket source (null = bucket configuré)
+ */
+export const startConversion = (s3Key, imageName, minDiskGb = 0, minRamMb = 0, diskBus = 'scsi', osType = 'linux', firmware = 'auto', bucket = null) =>
   api.post('/conversion/start', {
     s3_key: s3Key,
     image_name: imageName,
@@ -151,7 +156,34 @@ export const startConversion = (s3Key, imageName, minDiskGb = 0, minRamMb = 0, d
     min_ram_mb: minRamMb,
     disk_bus: diskBus,
     os_type: osType,
+    firmware,
+    ...(bucket ? { bucket } : {}),
   })
+
+// ──────────────────────────────────────────────
+//  Explorateur de buckets (images VMware / Proxmox)
+// ──────────────────────────────────────────────
+
+/** Lister les buckets accessibles avec les credentials du profil actif */
+export const listBuckets = () => api.get('/s3/buckets')
+
+/**
+ * Parcourir un bucket : sous-dossiers + images disque classées par plateforme.
+ * @param {{bucket?: string, prefix?: string, recursive?: boolean, continuationToken?: string}} params
+ */
+export const browseBucket = ({ bucket, prefix = '', recursive = false, continuationToken } = {}) =>
+  api.get('/s3/browse', {
+    params: {
+      ...(bucket ? { bucket } : {}),
+      prefix,
+      recursive,
+      ...(continuationToken ? { continuation_token: continuationToken } : {}),
+    },
+  })
+
+/** Pré-vérifier une image (en-tête lu à distance, sans téléchargement complet) */
+export const preflightImage = (s3Key, bucket = null) =>
+  api.post('/conversion/preflight', { s3_key: s3Key, ...(bucket ? { bucket } : {}) })
 
 /** Récupérer le statut d'une tâche (polling de secours) */
 export const getTaskStatus = (taskId) =>

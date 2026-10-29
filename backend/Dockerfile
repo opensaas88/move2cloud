@@ -16,9 +16,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 # ── Installation des dépendances système ─────
 # qemu-utils : fournit qemu-img pour la conversion VMDK → QCOW2
+# lzop      : décompression des sauvegardes Proxmox vzdump .vma.lzo
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         qemu-utils \
+        lzop \
         gdisk \
         curl \
     && rm -rf /var/lib/apt/lists/*

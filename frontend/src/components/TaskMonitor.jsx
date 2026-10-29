@@ -4,14 +4,16 @@
  * Reçoit l'avancement en temps réel via Server-Sent Events (EventSource).
  * Bascule automatiquement sur un polling de secours (toutes les 2,5 s) si
  * le flux SSE échoue. Affiche une barre de progression avec les étapes du
- * pipeline (Download → Convert → Upload Glance).
+ * pipeline (Download → Convert → Upload Glance) et le détail des contrôles
+ * de compatibilité (source VMDK/QCOW2 → OVHcloud).
  */
 
 import { useState, useEffect, useRef, useMemo } from 'react'
 import {
   Play, RefreshCw, CheckCircle2, XCircle,
   Download, Cog, CloudUpload, Loader2, ArrowRight, Sparkles,
-  AlertTriangle, Monitor, Wallet, FileText, Layers, File, ListChecks
+  AlertTriangle, Monitor, Wallet, FileText, Layers, File, ListChecks, ShieldCheck,
+  FolderSearch
 } from 'lucide-react'
 import {
   startConversion, getTaskStatus, taskEventsUrl, taskReportUrl,
@@ -19,6 +21,8 @@ import {
 } from '../api/client'
 import { estimateMonthlyCost, formatEUR } from '../utils/cost'
 import { formatDuration } from '../utils/format'
+import { CHECK_LEVELS, FORMAT_LABELS, PLATFORMS, stripDiskExtension, summarizeChecks } from '../utils/disk'
+import BucketBrowser from './BucketBrowser'
 
 const TERMINAL = ['completed', 'failed']
 
@@ -48,6 +52,10 @@ export default function TaskMonitor({ uploadedFile }) {
   const [minRamMb, setMinRamMb] = useState(0)
   const [diskBus, setDiskBus] = useState('scsi')
   const [osType, setOsType] = useState('linux')
+  const [firmware, setFirmware] = useState('auto')
+  // Panneaux de contrôles ouverts/fermés par l'utilisateur (task_id → bool),
+  // conservés entre les mises à jour SSE qui re-rendent les cartes.
+  const [openChecks, setOpenChecks] = useState({})
   const [flavors, setFlavors] = useState([])
   const [selectedFlavor, setSelectedFlavor] = useState(null)
   const [flavorsLoading, setFlavorsLoading] = useState(false)
@@ -57,8 +65,9 @@ export default function TaskMonitor({ uploadedFile }) {
   const pollTimersRef = useRef({})       // task_id → interval (polling de secours)
 
   // ── Migration par lot ──
-  const [mode, setMode] = useState('single')        // 'single' | 'batch'
+  const [mode, setMode] = useState('single')        // 'single' | 'batch' | 'browse'
   const [selectedKeys, setSelectedKeys] = useState([]) // clés S3 cochées
+  const [browseSelection, setBrowseSelection] = useState([]) // images choisies dans l'explorateur
   const [imageSuffix, setImageSuffix] = useState('-migrated')
   const listPollRef = useRef(null)                  // interval de polling global (lot)
 
@@ -66,7 +75,7 @@ export default function TaskMonitor({ uploadedFile }) {
   useEffect(() => {
     if (uploadedFile) {
       setSelectedKey(uploadedFile.s3Key)
-      const baseName = uploadedFile.fileName.replace(/\.vmdk$/i, '')
+      const baseName = stripDiskExtension(uploadedFile.fileName)
       setImageName(`${baseName}-migrated`)
     }
   }, [uploadedFile])
@@ -179,7 +188,7 @@ export default function TaskMonitor({ uploadedFile }) {
     setLaunching(true)
 
     try {
-      const res = await startConversion(selectedKey, imageName, minDiskGb, minRamMb, diskBus, osType)
+      const res = await startConversion(selectedKey, imageName, minDiskGb, minRamMb, diskBus, osType, firmware)
       setTasks(prev => [res.data, ...prev])
       // Suivre l'avancement en temps réel (SSE, fallback polling)
       subscribeTask(res.data.task_id)
@@ -223,27 +232,48 @@ export default function TaskMonitor({ uploadedFile }) {
   const toggleSelectAll = () =>
     setSelectedKeys(allSelected ? [] : s3Objects.map(o => o.key))
 
+  /**
+   * Lance une migration par image (options communes du lot) et suit le tout
+   * via un unique polling de liste.
+   * @param {Array<{key: string, bucket?: string}>} items
+   * @returns {Promise<number>} nombre de migrations lancées
+   */
+  const launchMany = async (items) => {
+    const launched = []
+    for (const { key, bucket } of items) {
+      const name = `${stripDiskExtension(key)}${imageSuffix}`
+      try {
+        // Dimensionnement auto (min_disk_gb=0) : déduit de la taille virtuelle
+        const res = await startConversion(key, name, 0, minRamMb, diskBus, osType, firmware, bucket || null)
+        launched.push(res.data)
+      } catch (e) {
+        console.error('Lot — échec du lancement pour', bucket || '', key, e)
+      }
+    }
+    if (launched.length) {
+      setTasks(prev => [...launched, ...prev])
+      startListPolling() // un seul flux de suivi pour tout le lot
+    }
+    return launched.length
+  }
+
   const handleBatchConversion = async () => {
     if (selectedKeys.length === 0) return
     setLaunching(true)
     try {
-      const launched = []
-      for (const key of selectedKeys) {
-        const base = key.split('/').pop().replace(/\.vmdk$/i, '')
-        const name = `${base}${imageSuffix}`
-        try {
-          // Dimensionnement auto (min_disk_gb=0) : déduit de la taille virtuelle
-          const res = await startConversion(key, name, 0, minRamMb, diskBus, osType)
-          launched.push(res.data)
-        } catch (e) {
-          console.error('Lot — échec du lancement pour', key, e)
-        }
-      }
-      if (launched.length) {
-        setTasks(prev => [...launched, ...prev])
-        startListPolling() // un seul flux de suivi pour tout le lot
-      }
+      await launchMany(selectedKeys.map(key => ({ key })))
       setSelectedKeys([])
+    } finally {
+      setLaunching(false)
+    }
+  }
+
+  const handleBrowseConversion = async () => {
+    if (browseSelection.length === 0) return
+    setLaunching(true)
+    try {
+      await launchMany(browseSelection)
+      setBrowseSelection([])
     } finally {
       setLaunching(false)
     }
@@ -275,6 +305,16 @@ export default function TaskMonitor({ uploadedFile }) {
           <div className="flex items-center gap-2">
             <span className="text-xs font-mono text-gray-400">#{task.task_id}</span>
             <span className="text-xs font-mono font-medium text-gray-700">{task.image_name}</span>
+            {task.source_platform && PLATFORMS[task.source_platform] && (
+              <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${PLATFORMS[task.source_platform].cls}`}>
+                {PLATFORMS[task.source_platform].label}
+              </span>
+            )}
+            {task.bucket && (
+              <span className="text-[10px] font-mono text-gray-400 truncate max-w-[10rem]" title={`${task.bucket}/${task.s3_key}`}>
+                {task.bucket}
+              </span>
+            )}
           </div>
           <span className={`text-xs font-semibold ${statusColor(task.status)}`}>
             {task.status === 'completed' ? 'Terminé' :
@@ -333,6 +373,13 @@ export default function TaskMonitor({ uploadedFile }) {
           <p className="text-[11px] text-gray-400">{task.message}</p>
         </div>
 
+        {/* Contrôles de compatibilité */}
+        <CompatibilityPanel
+          task={task}
+          open={openChecks[task.task_id]}
+          onToggle={(isOpen) => setOpenChecks(prev => ({ ...prev, [task.task_id]: isOpen }))}
+        />
+
         {/* Résultat final */}
         {task.status === 'completed' && task.glance_image_id && (
           <div className="space-y-2">
@@ -373,6 +420,40 @@ export default function TaskMonitor({ uploadedFile }) {
     )
   }
 
+  // Options communes aux modes « lot » et « explorateur »
+  const batchOptions = (
+    <div className="grid grid-cols-2 gap-3.5">
+      <div className="space-y-1.5">
+        <label className="field-label">Type d'OS</label>
+        <select value={osType} onChange={(e) => setOsType(e.target.value)} className="input-field">
+          <option value="linux">Linux</option>
+          <option value="windows">Windows</option>
+        </select>
+      </div>
+      <div className="space-y-1.5">
+        <label className="field-label">Bus disque</label>
+        <select value={diskBus} onChange={(e) => setDiskBus(e.target.value)} className="input-field">
+          <option value="scsi">SCSI virtio (recommandé)</option>
+          <option value="virtio">VirtIO block</option>
+          <option value="ide">IDE — legacy</option>
+        </select>
+      </div>
+      <div className="col-span-2">
+        <FirmwareSelect value={firmware} onChange={setFirmware} />
+      </div>
+      <div className="space-y-1.5">
+        <label className="field-label">RAM min (Mo)</label>
+        <input type="number" min={0} value={minRamMb}
+          onChange={(e) => setMinRamMb(+e.target.value)} className="input-field" />
+      </div>
+      <div className="space-y-1.5">
+        <label className="field-label">Suffixe du nom d'image</label>
+        <input type="text" value={imageSuffix}
+          onChange={(e) => setImageSuffix(e.target.value)} className="input-field font-mono" />
+      </div>
+    </div>
+  )
+
   // Flavor compatible le plus petit (calculé une seule fois par rendu)
   const matchingFlavors = flavors.filter(f => f.disk_gb >= minDiskGb && f.ram_mb >= minRamMb)
   const bestFlavor = matchingFlavors.length > 0 ? matchingFlavors[0] : null
@@ -393,6 +474,7 @@ export default function TaskMonitor({ uploadedFile }) {
           {[
             { id: 'single', label: 'Migration unitaire', icon: File },
             { id: 'batch', label: 'Migration par lot', icon: Layers },
+            { id: 'browse', label: 'Explorer les buckets', icon: FolderSearch },
           ].map(m => {
             const Icon = m.icon
             return (
@@ -408,13 +490,13 @@ export default function TaskMonitor({ uploadedFile }) {
         {mode === 'single' && (<>
         {/* Sélection du fichier S3 */}
         <div className="space-y-1.5">
-          <label className="field-label">Fichier VMDK source (Object Storage)</label>
+          <label className="field-label">Source — .vmdk, .qcow2, .ova ou vzdump .vma (Object Storage)</label>
           <div className="flex gap-2">
             <input
               type="text"
               value={selectedKey}
               onChange={(e) => setSelectedKey(e.target.value)}
-              placeholder="vmdk-uploads/mon-image.vmdk"
+              placeholder="vmdk-uploads/mon-image.vmdk | .qcow2 | .ova | .vma.zst"
               className="input-field flex-1 font-mono"
             />
             <button onClick={loadS3Objects}
@@ -469,20 +551,23 @@ export default function TaskMonitor({ uploadedFile }) {
             <label className="field-label">Bus disque</label>
             <select value={diskBus} onChange={(e) => setDiskBus(e.target.value)} className="input-field">
               <option value="scsi">SCSI virtio (recommandé OVH)</option>
+              <option value="virtio">VirtIO block</option>
               <option value="ide">IDE — compatible legacy</option>
             </select>
           </div>
         </div>
 
+        <FirmwareSelect value={firmware} onChange={setFirmware} />
+
         {/* Avertissement virtio-win pour Windows + SCSI */}
-        {osType === 'windows' && diskBus === 'scsi' && (
+        {osType === 'windows' && diskBus !== 'ide' && (
           <div className="flex items-start gap-2 px-3.5 py-2.5 bg-amber-50 border border-amber-100
             rounded-xl text-xs text-amber-700">
             <AlertTriangle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-amber-500" />
             <div>
               <p className="font-semibold">Pilotes virtio-win requis</p>
               <p className="text-amber-600 mt-0.5">
-                Windows en mode SCSI+virtio-scsi nécessite les pilotes
+                Windows sur bus VirtIO (virtio-scsi / virtio-blk) nécessite les pilotes
                 <span className="font-mono"> virtio-win</span> installés dans le guest.
                 Sans ces pilotes, la VM ne détectera pas le disque au boot.
               </p>
@@ -594,10 +679,12 @@ export default function TaskMonitor({ uploadedFile }) {
             {' '}· <span className="font-mono">os_type={osType}</span>
             {' '}· <span className="font-mono">hw_qemu_guest_agent=yes</span>
             {' '}· <span className="font-mono">disk_format=qcow2</span>
+            {firmware === 'uefi' && <> · <span className="font-mono">hw_firmware_type=uefi</span> · <span className="font-mono">hw_machine_type=q35</span></>}
+            {firmware === 'auto' && <> · <span className="font-mono">firmware détecté (BIOS/UEFI)</span></>}
           </p>
           <p className="text-[11px] text-amber-600 text-center">
-            "Disque cible" réduit la taille virtuelle au flavor OVH voulu.
-            Les données réelles de la VM doivent tenir dans cette taille.
+            "Disque cible" réduit la taille virtuelle au flavor OVH voulu, uniquement si
+            toutes les partitions y tiennent (contrôle automatique) — sinon la taille d'origine est conservée.
           </p>
         </div>
         </>)}
@@ -608,7 +695,7 @@ export default function TaskMonitor({ uploadedFile }) {
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <label className="field-label">
-                Fichiers VMDK à migrer ({selectedKeys.length} sélectionné{selectedKeys.length > 1 ? 's' : ''})
+                Images disque à migrer ({selectedKeys.length} sélectionné{selectedKeys.length > 1 ? 's' : ''})
               </label>
               <div className="flex items-center gap-2">
                 <button onClick={toggleSelectAll} className="text-[11px] text-brand-600 hover:underline">
@@ -621,7 +708,7 @@ export default function TaskMonitor({ uploadedFile }) {
               </div>
             </div>
             {s3Objects.length === 0 ? (
-              <p className="text-xs text-gray-400">Aucun fichier .vmdk trouvé dans le bucket.</p>
+              <p className="text-xs text-gray-400">Aucune image (.vmdk, .qcow2, .ova, vzdump) trouvée dans le bucket.</p>
             ) : (
               <div className="max-h-56 overflow-auto rounded-xl border border-gray-200 divide-y divide-gray-100">
                 {s3Objects.map(obj => {
@@ -642,36 +729,10 @@ export default function TaskMonitor({ uploadedFile }) {
             )}
           </div>
 
-          {/* Options communes au lot */}
-          <div className="grid grid-cols-2 gap-3.5">
-            <div className="space-y-1.5">
-              <label className="field-label">Type d'OS</label>
-              <select value={osType} onChange={(e) => setOsType(e.target.value)} className="input-field">
-                <option value="linux">Linux</option>
-                <option value="windows">Windows</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <label className="field-label">Bus disque</label>
-              <select value={diskBus} onChange={(e) => setDiskBus(e.target.value)} className="input-field">
-                <option value="scsi">SCSI virtio (recommandé)</option>
-                <option value="ide">IDE — legacy</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <label className="field-label">RAM min (Mo)</label>
-              <input type="number" min={0} value={minRamMb}
-                onChange={(e) => setMinRamMb(+e.target.value)} className="input-field" />
-            </div>
-            <div className="space-y-1.5">
-              <label className="field-label">Suffixe du nom d'image</label>
-              <input type="text" value={imageSuffix}
-                onChange={(e) => setImageSuffix(e.target.value)} className="input-field font-mono" />
-            </div>
-          </div>
+          {batchOptions}
 
           <p className="text-[11px] text-gray-400">
-            Dimensionnement automatique : la taille virtuelle de chaque image est déduite du VMDK.
+            Dimensionnement automatique : la taille virtuelle de chaque image est déduite du disque source.
             La concurrence est gérée côté serveur — les migrations au-delà du quota restent « en attente ».
           </p>
 
@@ -685,6 +746,31 @@ export default function TaskMonitor({ uploadedFile }) {
                 <><Loader2 className="w-4 h-4 animate-spin" /> Lancement…</>
               ) : (
                 <><Layers className="w-4 h-4" /> Lancer {selectedKeys.length || ''} migration{selectedKeys.length > 1 ? 's' : ''}</>
+              )}
+            </span>
+          </button>
+        </>)}
+
+        {/* ── Mode explorateur de buckets ──── */}
+        {mode === 'browse' && (<>
+          <p className="text-[11px] text-gray-400">
+            Parcourez les buckets de votre compte Object Storage pour trouver des images
+            {' '}<span className="font-semibold text-sky-700">VMware</span> (.vmdk, archives .ova) ou
+            {' '}<span className="font-semibold text-orange-700">Proxmox</span> / KVM (.qcow2, sauvegardes vzdump),
+            pré-vérifiez-les puis migrez la sélection vers OVHcloud Public Cloud.
+          </p>
+          <BucketBrowser selected={browseSelection} onChange={setBrowseSelection} />
+          {batchOptions}
+          <button onClick={handleBrowseConversion}
+            disabled={launching || browseSelection.length === 0}
+            className="w-full py-3 rounded-xl text-sm font-semibold transition-all duration-200
+              bg-brand-500 text-white shadow-card hover:bg-brand-600 hover:shadow-card-hover
+              active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed">
+            <span className="flex items-center justify-center gap-2">
+              {launching ? (
+                <><Loader2 className="w-4 h-4 animate-spin" /> Lancement…</>
+              ) : (
+                <><FolderSearch className="w-4 h-4" /> Migrer {browseSelection.length || ''} image{browseSelection.length > 1 ? 's' : ''} vers OVHcloud</>
               )}
             </span>
           </button>
@@ -732,5 +818,74 @@ export default function TaskMonitor({ uploadedFile }) {
         </div>
       )}
     </div>
+  )
+}
+
+/** Sélecteur du firmware de démarrage (propriété Glance hw_firmware_type). */
+function FirmwareSelect({ value, onChange }) {
+  return (
+    <div className="space-y-1.5">
+      <label className="field-label">Firmware de démarrage</label>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="input-field">
+        <option value="auto">Automatique — détecté via la table de partitions (recommandé)</option>
+        <option value="bios">BIOS (legacy)</option>
+        <option value="uefi">UEFI (hw_firmware_type=uefi, machine q35)</option>
+      </select>
+    </div>
+  )
+}
+
+/**
+ * Détail des contrôles de compatibilité d'une tâche (format, intégrité,
+ * démarrage, dimensionnement), triés du plus grave au moins grave.
+ */
+function CompatibilityPanel({ task, open, onToggle }) {
+  const report = task.compatibility
+  if (!report || !report.checks?.length) return null
+  const { sorted, counts } = summarizeChecks(report)
+  const archive = report.archive
+  const facts = [
+    archive && `Archive ${FORMAT_LABELS[archive.format] || archive.format}${archive.vm_name ? ` « ${archive.vm_name} »` : ''}`,
+    archive?.boot_disk && `disque ${archive.boot_disk}`,
+    archive?.guest_os && `OS ${archive.guest_os}`,
+    archive?.cpus && archive?.memory_mb && `${archive.cpus} vCPU / ${archive.memory_mb} Mo`,
+    report.source_format && `Source ${(FORMAT_LABELS[report.source_format] || report.source_format)}`,
+    report.vmdk_create_type,
+    report.vmdk_adapter_type && `contrôleur ${report.vmdk_adapter_type}`,
+    report.qcow2_version && `QCOW2 v${report.qcow2_version}`,
+    report.partition_table && `table ${report.partition_table.toUpperCase()}`,
+    task.firmware && task.firmware !== 'auto' && `firmware ${task.firmware.toUpperCase()}`,
+  ].filter(Boolean)
+
+  return (
+    <details className="group rounded-lg border border-gray-100 bg-gray-50/60"
+      open={open ?? counts.error > 0}
+      onToggle={(e) => { if (e.currentTarget.open !== (open ?? counts.error > 0)) onToggle(e.currentTarget.open) }}>
+      <summary className="flex items-center gap-2 px-3 py-2 cursor-pointer text-xs text-gray-600 select-none">
+        <ShieldCheck className="w-3.5 h-3.5 text-brand-500" />
+        <span className="font-semibold">Contrôles de compatibilité</span>
+        <span className="ml-auto flex gap-1.5">
+          {['error', 'warning', 'ok'].filter(l => counts[l]).map(l => (
+            <span key={l} className={`px-1.5 py-0.5 rounded border text-[10px] ${CHECK_LEVELS[l].cls}`}>
+              {counts[l]} {CHECK_LEVELS[l].label}
+            </span>
+          ))}
+        </span>
+      </summary>
+      <div className="px-3 pb-3 space-y-1.5">
+        {facts.length > 0 && (
+          <p className="text-[11px] text-gray-400 font-mono">{facts.join(' · ')}</p>
+        )}
+        <ul className="space-y-1">
+          {sorted.map((check, idx) => (
+            <li key={`${check.code}-${idx}`}
+              className={`px-2 py-1.5 rounded border text-[11px] leading-snug ${CHECK_LEVELS[check.level]?.cls || ''}`}>
+              <span className="font-semibold mr-1">{CHECK_LEVELS[check.level]?.label}</span>
+              {check.message}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
   )
 }

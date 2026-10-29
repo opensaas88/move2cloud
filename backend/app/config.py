@@ -109,6 +109,20 @@ class Settings(BaseSettings):
     # Écritures out-of-order (`-W`) : gain de perf, désactivé si compression.
     qemu_out_of_order: bool = True
 
+    # ── Contrôles de compatibilité (source VMDK / QCOW2 → OVHcloud) ──
+    # Vérification bit à bit source ↔ QCOW2 (`qemu-img compare`) après
+    # conversion. Garantit l'absence d'altération mais relit les deux images.
+    verify_conversion: bool = True
+    # Garde-fous ressources pour `qemu-img info/check/dd` sur un fichier non
+    # fiable (cf. OSSA Glance) : temps CPU (s) et mémoire virtuelle (Mo) max.
+    qemu_inspect_cpu_seconds: int = 30
+    qemu_inspect_memory_mb: int = 1024
+    # Octets lus en début d'objet S3 (requête Range) pour valider la signature
+    # du format AVANT de télécharger l'intégralité du disque.
+    preflight_header_bytes: int = 1024 * 1024
+    # Délai max (s) d'attente du passage de l'image Glance à l'état `active`.
+    glance_active_timeout_seconds: int = 600
+
     # Origines autorisées pour le CORS (backend FastAPI + bucket Object Storage).
     # NoDecode : on désactive le décodage JSON automatique de pydantic-settings
     # pour pouvoir fournir une liste CSV (`a,b,c`) via l'environnement.
