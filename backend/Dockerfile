@@ -14,16 +14,32 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     TEMP_DIR=/tmp/cloud-migration
 
+# Préparation de l'invité avec virt-v2v (pilotes VirtIO Windows, adaptation
+# Linux). Désactivable pour une image plus légère : --build-arg WITH_V2V=false
+ARG WITH_V2V=true
+
 # ── Installation des dépendances système ─────
 # qemu-utils : fournit qemu-img pour la conversion VMDK → QCOW2
 # lzop      : décompression des sauvegardes Proxmox vzdump .vma.lzo
+# virt-v2v + libguestfs-tools + noyau : appliance libguestfs (micro-VM
+#   d'inspection/modification du disque invité)
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         qemu-utils \
         lzop \
         gdisk \
         curl \
+    && if [ "$WITH_V2V" = "true" ]; then \
+        apt-get install -y --no-install-recommends \
+            virt-v2v libguestfs-tools linux-image-amd64 ; \
+    fi \
     && rm -rf /var/lib/apt/lists/*
+
+# libguestfs lance qemu directement (pas de libvirtd dans le conteneur).
+# virtio-win (ISO ou répertoire) et rhsrvany.exe sont fournis par volume
+# (cf. scripts/fetch-v2v-tools.sh et docker-compose.yml).
+ENV LIBGUESTFS_BACKEND=direct
+RUN mkdir -p /usr/share/virtio-win /usr/share/virt-tools
 
 # Vérifier que qemu-img est bien installé
 RUN qemu-img --version

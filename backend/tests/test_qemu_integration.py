@@ -282,3 +282,28 @@ async def test_pipeline_rejects_corrupted_vzdump_before_conversion(tmp_path, mon
         assert task.compatibility.errors[0].code == "vzdump.extract"
     finally:
         cs._tasks.pop(task.task_id, None)
+
+
+# ══════════════════════ virt-v2v réel (optionnel) ══════════════════════
+
+@pytest.mark.skipif(
+    not os.environ.get("V2V_TEST_IMAGE") or shutil.which("virt-v2v") is None,
+    reason="Définir V2V_TEST_IMAGE (VMDK d'une VM Linux) et installer virt-v2v + libguestfs",
+)
+async def test_full_pipeline_with_real_virt_v2v(tmp_path, monkeypatch):
+    """Pipeline complet avec un vrai virt-v2v (plusieurs minutes sans KVM)."""
+    data = open(os.environ["V2V_TEST_IMAGE"], "rb").read()
+    key = "exports/linux-vm.vmdk"
+    task, uploaded = _run_pipeline_on(tmp_path, monkeypatch, key, data)
+    try:
+        await cs._execute_pipeline(task_id=task.task_id, s3_key=key, image_name="from-archive",
+                                   guest_preparation="virt-v2v")
+        assert task.status == TaskStatus.COMPLETED, task.error
+        assert task.guest_preparation == "virt-v2v"
+        codes = {c.code for c in task.compatibility.checks}
+        assert {"v2v.done", "output.compare", "output.check", "boot.partition_table"} <= codes
+        assert task.compatibility.errors == []
+        assert uploaded["disk_bus"] in ("virtio", "scsi")
+        assert uploaded["qcow2_info"]["format"] == "qcow2"
+    finally:
+        cs._tasks.pop(task.task_id, None)

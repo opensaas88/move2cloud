@@ -165,6 +165,8 @@ def render_html(task: TaskInfo) -> str:
         _row("Dimensionnement", flavor_str),
         _row("Bus disque / OS", f"{task.disk_bus or '—'} / {task.os_type or '—'}"),
         _row("Firmware de démarrage", (task.firmware or "—").upper()),
+        _row("Préparation de l'invité", "virt-v2v (pilotes VirtIO injectés)"
+             if task.guest_preparation == "virt-v2v" else "aucune"),
         _row("Région d'hébergement", region_label),
         _row("Créée le", task.created_at),
         _row("Terminée le", task.updated_at),

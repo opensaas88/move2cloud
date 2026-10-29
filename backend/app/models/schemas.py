@@ -78,6 +78,13 @@ class FirmwareType(str, Enum):
     UEFI = "uefi"
 
 
+class GuestPreparation(str, Enum):
+    """Préparation du système invité avant import (pilotes VirtIO, configuration KVM)."""
+    AUTO = "auto"          # virt-v2v pour Windows si disponible
+    VIRT_V2V = "virt-v2v"  # toujours (Windows ou Linux) ; bloquant si indisponible
+    NONE = "none"          # aucune préparation
+
+
 class CheckLevel(str, Enum):
     """Sévérité d'un contrôle de compatibilité."""
     OK = "ok"
@@ -385,6 +392,10 @@ class ConversionRequest(BaseModel):
         default=FirmwareType.AUTO,
         description="Firmware de démarrage : auto (détecté via la table de partitions), bios ou uefi"
     )
+    guest_preparation: GuestPreparation = Field(
+        default=GuestPreparation.AUTO,
+        description="Préparation de l'invité par virt-v2v : auto (Windows), virt-v2v (toujours) ou none",
+    )
 
     @field_validator("s3_key")
     @classmethod
@@ -494,6 +505,9 @@ class TaskInfo(BaseModel):
     # Format source (vmdk / qcow2) et firmware retenu pour l'image Glance
     source_format: Optional[str] = Field(default=None, description="Format source (vmdk/qcow2)")
     firmware: Optional[str] = Field(default=None, description="Firmware demandé puis retenu (auto/bios/uefi)")
+    guest_preparation: Optional[str] = Field(
+        default=None, description="Préparation demandée (auto/virt-v2v/none) puis appliquée (virt-v2v/none)"
+    )
     # Contrôles de compatibilité (pré-vol, source, conversion, démarrage)
     compatibility: Optional[CompatibilityReport] = None
     # Profil client (multi-tenant MSP) à l'origine de la migration

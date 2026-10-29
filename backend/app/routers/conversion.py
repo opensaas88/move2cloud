@@ -11,8 +11,20 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse, StreamingResponse
 
 from app.config import config_store
-from app.models.schemas import ConversionRequest, FlavorInfo, PreflightRequest, TaskInfo
-from app.services import conversion_service, glance_service, image_catalog, report_service
+from app.models.schemas import (
+    ConversionRequest,
+    FlavorInfo,
+    GuestPreparation,
+    PreflightRequest,
+    TaskInfo,
+)
+from app.services import (
+    conversion_service,
+    glance_service,
+    guest_preparation,
+    image_catalog,
+    report_service,
+)
 from app.services.s3_service import S3ObjectNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -47,6 +59,15 @@ async def start_conversion(request: ConversionRequest):
                    "avant de lancer une conversion."
         )
 
+    # Préparation virt-v2v forcée : refus immédiat si elle ne peut pas aboutir.
+    if request.guest_preparation == GuestPreparation.VIRT_V2V:
+        missing = guest_preparation.capabilities().missing_for(request.os_type)
+        if missing:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Préparation virt-v2v impossible sur ce serveur : manquant — {', '.join(missing)}.",
+            )
+
     try:
         # Créer la tâche (état PENDING)
         task = conversion_service.create_conversion_task(
@@ -58,6 +79,7 @@ async def start_conversion(request: ConversionRequest):
             os_type=request.os_type.value,
             firmware=request.firmware.value,
             bucket=request.bucket,
+            guest_preparation=request.guest_preparation.value,
         )
 
         # Snapshot des credentials du profil actif AU MOMENT de la requête :
@@ -81,6 +103,7 @@ async def start_conversion(request: ConversionRequest):
                 s3_creds=s3_creds,
                 ovh_creds=ovh_creds,
                 firmware=request.firmware.value,
+                guest_preparation=request.guest_preparation.value,
             )
         )
         _background_tasks.add(bg_task)
@@ -92,6 +115,16 @@ async def start_conversion(request: ConversionRequest):
     except Exception as e:
         logger.error(f"Erreur au lancement de la conversion : {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/capabilities", summary="Capacités de préparation de l'invité (virt-v2v)")
+async def get_capabilities():
+    """
+    Indique si virt-v2v et ses dépendances (virtio-win, rhsrvany, KVM) sont
+    disponibles sur le serveur, pour adapter les options proposées par l'UI.
+    """
+    caps = await asyncio.get_running_loop().run_in_executor(None, guest_preparation.capabilities)
+    return {"virt_v2v": caps.as_dict()}
 
 
 @router.post(

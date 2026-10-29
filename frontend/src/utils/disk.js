@@ -98,6 +98,20 @@ export function summarizeChecks(report) {
   return { sorted, counts }
 }
 
+/**
+ * Indique si virt-v2v préparera l'invité, d'après le choix et les capacités du serveur.
+ * @param {'auto'|'virt-v2v'|'none'} mode
+ * @param {'linux'|'windows'} osType
+ * @param {{available?: boolean, windows_ready?: boolean}|null} caps - capacités virt-v2v
+ * @returns {'yes'|'no'|'unavailable'} « unavailable » : demandé mais impossible sur ce serveur
+ */
+export function guestPreparationOutcome(mode, osType, caps) {
+  if (mode === 'none' || (mode === 'auto' && osType !== 'windows')) return 'no'
+  const ready = osType === 'windows' ? caps?.windows_ready : caps?.available
+  if (ready) return 'yes'
+  return mode === 'auto' ? 'no' : 'unavailable'
+}
+
 /** Libellés et styles des plateformes d'origine (cf. backend image_catalog). */
 export const PLATFORMS = {
   vmware:  { label: 'VMware',  cls: 'text-sky-700 bg-sky-50 border-sky-100' },
