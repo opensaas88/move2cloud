@@ -20,7 +20,7 @@ import {
   listS3Objects, listFlavors, listTasks,
 } from '../api/client'
 import { estimateMonthlyCost, formatEUR } from '../utils/cost'
-import { formatDuration } from '../utils/format'
+import { formatDuration, mergeTaskList } from '../utils/format'
 import { CHECK_LEVELS, FORMAT_LABELS, PLATFORMS, stripDiskExtension, summarizeChecks } from '../utils/disk'
 import BucketBrowser from './BucketBrowser'
 
@@ -61,6 +61,9 @@ export default function TaskMonitor({ uploadedFile }) {
   const [flavorsLoading, setFlavorsLoading] = useState(false)
   const [launching, setLaunching] = useState(false)
   const [tasks, setTasks] = useState([]) // Liste des tâches actives
+  // Dernière liste rendue, lisible depuis les callbacks de timers (polling du lot).
+  const tasksRef = useRef([])
+  useEffect(() => { tasksRef.current = tasks }, [tasks])
   const eventSourcesRef = useRef({})     // task_id → EventSource (SSE)
   const pollTimersRef = useRef({})       // task_id → interval (polling de secours)
 
@@ -211,14 +214,12 @@ export default function TaskMonitor({ uploadedFile }) {
     listPollRef.current = setInterval(async () => {
       try {
         const res = await listTasks()
-        const byId = {}
-        ;(res.data || []).forEach(t => { byId[t.task_id] = t })
-        let anyActive = false
-        setTasks(prev => prev.map(t => {
-          const updated = byId[t.task_id] || t
-          if (!TERMINAL.includes(updated.status)) anyActive = true
-          return updated
-        }))
+        // Décision d'arrêt prise sur les données reçues, de façon synchrone :
+        // un calcul fait dans le callback de setTasks peut être différé par
+        // React et arrêtait le suivi dès le premier tick (affichage figé).
+        const { tasks: merged, anyActive } = mergeTaskList(tasksRef.current, res.data)
+        tasksRef.current = merged
+        setTasks(prev => mergeTaskList(prev, res.data).tasks)
         if (!anyActive) stopListPolling()
       } catch { /* transitoire : on réessaiera au tick suivant */ }
     }, 2500)
