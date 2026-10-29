@@ -332,11 +332,16 @@ def download_from_s3(s3_key: str, local_path: str, progress_callback=None,
         # Callback pour boto3 (reçoit le nombre d'octets transférés)
         callback = None
         if progress_callback:
+            # boto3 télécharge par plages en parallèle : le callback est appelé
+            # depuis plusieurs threads, le cumul doit être protégé par un verrou.
             transferred = {"bytes": 0}
+            lock = threading.Lock()
 
             def _callback(chunk_size):
-                transferred["bytes"] += chunk_size
-                progress_callback(transferred["bytes"], total_size)
+                with lock:
+                    transferred["bytes"] += chunk_size
+                    done = transferred["bytes"]
+                progress_callback(done, total_size)
 
             callback = _callback
 
