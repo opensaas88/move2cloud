@@ -11,6 +11,11 @@ La classification repose sur le nom de l'objet (aucune lecture de contenu) :
   - `.qcow2` → Proxmox si le nom suit la convention Proxmox VE
     (`vm-<vmid>-disk-<n>`, `base-<vmid>-disk-<n>`, arborescence `images/<vmid>/`),
     sinon KVM générique.
+  - `.ova` → archive VMware (le disque de démarrage est extrait) ; un `.ovf`
+    seul est signalé non migrable.
+  - `.vma[.zst|.gz|.lzo]` → sauvegarde vzdump Proxmox (n° de VM déduit de
+    `vzdump-qemu-<vmid>-…`) ; les sauvegardes de conteneurs LXC
+    (`vzdump-lxc-…tar.*`) sont signalées non migrables.
 
 Le contenu réel est vérifié plus tard (pré-vérification / pipeline) par
 `disk_inspection`.
@@ -46,6 +51,8 @@ _VMWARE_SIDECARS: list[tuple[re.Pattern, str]] = [
 _PROXMOX_NAME_RE = re.compile(r"^(vm|base)-(\d+)-disk-\d+$", re.I)
 _PROXMOX_PATH_RE = re.compile(r"(^|/)images/(\d+)/[^/]+$", re.I)
 
+# Sauvegarde vzdump : vzdump-<qemu|lxc>-<vmid>-<date>.<vma|tar>[.zst|.gz|.lzo]
+_VZDUMP_RE = re.compile(r"^vzdump-(?P<kind>qemu|lxc)-(?P<vmid>\d+)-.*\.(vma|tar)(\.(zst|gz|lzo))?$")
 # Longueur max d'un préfixe de navigation (clé S3 : 1024 octets).
 MAX_PREFIX_LENGTH = 1024
 
@@ -93,6 +100,24 @@ def classify_disk_image(key: str) -> Optional[DiskImageInfo]:
             vm_id = name_match.group(2) if name_match else path_match.group(2)
             return DiskImageInfo(SourceFormat.QCOW2, SourcePlatform.PROXMOX, vm_id=vm_id)
         return DiskImageInfo(SourceFormat.QCOW2, SourcePlatform.KVM)
+    return _classify_archive(key, path.name.lower())
+
+
+def _classify_archive(key: str, lowered: str) -> Optional[DiskImageInfo]:
+    """Archives de VM : OVA (VMware), sauvegardes vzdump (Proxmox), fichiers voisins non migrables."""
+    if lowered.endswith(".ova"):
+        return DiskImageInfo(SourceFormat.OVA, SourcePlatform.VMWARE)
+    if lowered.endswith(".ovf"):
+        return DiskImageInfo(SourceFormat.OVA, SourcePlatform.VMWARE, migratable=False,
+                             reason="Descripteur OVF seul : migrer l'archive .ova (ou les disques .vmdk exportés).")
+    vzdump = _VZDUMP_RE.match(lowered)
+    if vzdump and vzdump.group("kind") == "lxc":
+        return DiskImageInfo(SourceFormat.VZDUMP, SourcePlatform.PROXMOX, vm_id=vzdump.group("vmid"),
+                             migratable=False,
+                             reason="Sauvegarde de conteneur LXC : pas une machine virtuelle, non migrable en instance.")
+    if lowered.endswith((".vma", ".vma.zst", ".vma.gz", ".vma.lzo")):
+        return DiskImageInfo(SourceFormat.VZDUMP, SourcePlatform.PROXMOX,
+                             vm_id=vzdump.group("vmid") if vzdump else None)
     return None
 
 

@@ -39,7 +39,7 @@ def test_upload_config_exposes_limits(client):
     res = client.get("/api/s3/config")
     assert res.status_code == 200
     body = res.json()
-    assert body["allowed_extensions"] == [".vmdk", ".qcow2"]
+    assert body["allowed_extensions"] == [".vmdk", ".qcow2", ".ova", ".vma", ".vma.zst", ".vma.gz", ".vma.lzo"]
     assert body["max_file_size"] > 0
 
 

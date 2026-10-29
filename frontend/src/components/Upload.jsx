@@ -1,5 +1,6 @@
 /**
- * Upload — Composant d'upload d'images disque (.vmdk VMware ou .qcow2) vers
+ * Upload — Composant d'upload d'images disque (.vmdk, .qcow2) ou d'archives de
+ * VM (.ova VMware, sauvegardes Proxmox vzdump .vma[.zst|.gz|.lzo]) vers
  * OVHcloud Object Storage.
  *
  * Architecture d'upload :
@@ -21,7 +22,7 @@ import {
   abortMultipartUpload, refreshMultipartUrls, uploadToS3Direct, uploadMultipart
 } from '../api/client'
 import { formatSize, formatSpeed, formatDuration } from '../utils/format'
-import { DISK_ACCEPT, diskFormatOf, validateDiskFileName } from '../utils/disk'
+import { DISK_ACCEPT, FORMAT_LABELS, diskFormatOf, validateDiskFileName } from '../utils/disk'
 
 // Seuil pour basculer en multipart (5 Go)
 const MULTIPART_THRESHOLD = 5 * 1024 * 1024 * 1024
@@ -242,8 +243,10 @@ export default function UploadPanel({ onFileUploaded }) {
             </div>
             <div>
               <p className="text-sm font-semibold text-gray-700">
-                Glissez votre fichier <span className="text-brand-600 font-mono">.vmdk</span> ou{' '}
-                <span className="text-brand-600 font-mono">.qcow2</span> ici
+                Glissez votre fichier <span className="text-brand-600 font-mono">.vmdk</span>,{' '}
+                <span className="text-brand-600 font-mono">.qcow2</span>,{' '}
+                <span className="text-brand-600 font-mono">.ova</span> ou{' '}
+                <span className="text-brand-600 font-mono">vzdump .vma</span> ici
               </p>
               <p className="text-xs text-gray-400 mt-1">
                 ou cliquez pour parcourir — Upload direct vers OVH Object Storage
@@ -260,7 +263,7 @@ export default function UploadPanel({ onFileUploaded }) {
               <div className="text-left">
                 <p className="text-sm font-semibold text-gray-900 font-mono">{file.name}</p>
                 <p className="text-xs text-gray-400">
-                  <span className="uppercase font-semibold text-gray-500">{diskFormatOf(file.name)}</span>
+                  <span className="font-semibold text-gray-500">{FORMAT_LABELS[diskFormatOf(file.name)]}</span>
                   {' · '}{formatSize(file.size)}
                   {file.size > MULTIPART_THRESHOLD
                     ? ' — Upload multipart activé'

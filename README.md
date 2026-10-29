@@ -1,6 +1,6 @@
-# Cloud Migration Tool — VMDK / QCOW2 → OVHcloud
+# Cloud Migration Tool — VMDK / QCOW2 / OVA / vzdump → OVHcloud
 
-> **POC** pour migrer des images disque VMware (`.vmdk`) ou QCOW2 (`.qcow2`) vers OVHcloud Public Cloud via Object Storage (S3-compatible), contrôles de compatibilité, conversion QCOW2, et import automatique dans Glance.
+> **POC** pour migrer des images disque VMware (`.vmdk`, archives `.ova`) ou Proxmox / KVM (`.qcow2`, sauvegardes `vzdump`) vers OVHcloud Public Cloud via Object Storage (S3-compatible), contrôles de compatibilité, conversion QCOW2, et import automatique dans Glance.
 
 ---
 
@@ -8,6 +8,7 @@
 
 - 🖥️ **Upload direct navigateur → Object Storage** via URLs pré-signées (PUT simple < 5 Go, multipart parallélisé au-delà), avec **régénération des URLs** expirées et **annulation** d'upload.
 - 🗂️ **Explorateur de buckets** : parcourir les buckets du compte Object Storage (dossiers ou recherche récursive), repérer les images **VMware** (`.vmdk`) et **Proxmox / KVM** (`.qcow2`), les **pré-vérifier** sans téléchargement puis migrer la sélection (multi-buckets) — cf. [§ Explorateur](#explorateur-de-buckets-vmware--proxmox).
+- 📦 **Archives de VM** : **OVA** VMware (descripteur OVF + manifeste) et **sauvegardes Proxmox vzdump** (`.vma`, `.vma.zst`, `.vma.gz`, `.vma.lzo`) — le disque de démarrage est extrait (intégrité vérifiée) et la configuration de la VM (OS, firmware, vCPU/RAM) sert de garde-fou — cf. [§ Archives](#archives-ova-et-sauvegardes-vzdump).
 - 💽 **Deux formats source au choix : VMDK (VMware) ou QCOW2** — le format est déduit de l'extension puis **vérifié sur le contenu réel** du fichier.
 - 🧪 **Contrôles de compatibilité** bloquants/non bloquants (signature, sous-format VMDK, backing file, chiffrement, corruption, firmware BIOS/UEFI, pilotes VirtIO, dimensionnement) — cf. [§ Compatibilité](#compatibilité-des-images-source).
 - 🔄 **Conversion → QCOW2 normalisé** (`qemu-img`, compression & parallélisme configurables), **vérification bit à bit** source ↔ QCOW2, puis **import Glance** avec les propriétés matérielles recommandées par OVH (dont UEFI) et **vérification d'intégrité** côté Glance.
@@ -86,7 +87,7 @@ L'UI adopte un **design clair et épuré** de type tableau de bord :
 - **Docker** et **Docker Compose** installés
 - Un **conteneur OVH Object Storage** (S3-compatible) avec des credentials (Access Key / Secret Key)
 - Un **projet OVHcloud Public Cloud** avec un utilisateur OpenStack
-- Les images à migrer : `.vmdk` (monolithicSparse ou streamOptimized, fichier unique) ou `.qcow2` (autonome)
+- Les images à migrer : `.vmdk` (monolithicSparse ou streamOptimized, fichier unique), `.qcow2` (autonome), archive `.ova` ou sauvegarde Proxmox `vzdump` (`.vma[.zst|.gz|.lzo]`)
 - Côté backend (hors Docker) : `qemu-utils` ≥ 6 (`qemu-img`) et `prlimit` (util-linux) pour borner l'inspection des fichiers
 
 ---
@@ -150,6 +151,7 @@ cloud-migration-app-vmware-openstack/
 │   │       ├── glance_service.py # Import OpenStack Glance + flavors Nova
 │   │       ├── conversion_service.py # Pipeline VMDK/QCOW2 → QCOW2 → Glance (+ SHA-256)
 │   │       ├── disk_inspection.py # Contrôles de compatibilité (en-têtes, qemu-img, MBR/GPT)
+│   │       ├── archive_extraction.py # Extraction OVA (OVF/manifeste) et vzdump (lecteur VMA)
 │   │       ├── image_catalog.py # Explorateur de buckets (classification VMware / Proxmox)
 │   │       ├── report_service.py # Rapport de migration HTML (souveraineté)
 │   │       └── notification_service.py # Notifications webhook / e-mail
@@ -190,6 +192,38 @@ cloud-migration-app-vmware-openstack/
 
 ---
 
+## Archives OVA et sauvegardes vzdump
+
+Une archive contient une VM complète : le pipeline en extrait le **disque de
+démarrage** puis applique les contrôles et la conversion habituels.
+
+| | OVA (VMware) | vzdump (Proxmox VE) |
+|---|---|---|
+| Extensions | `.ova` | `.vma`, `.vma.zst`, `.vma.gz`, `.vma.lzo` |
+| Pré-vol (1 Mo, sans téléchargement) | archive tar, descripteur `.ovf` en tête, disques déclarés | signature et en-tête VMA (MD5), périphériques, `qemu-server.conf` (lzo : après téléchargement) |
+| Intégrité | empreintes SHA-1/256/512 du **manifeste** `.mf` (descripteur + disque) | **MD5 de chaque extent** + UUID de la sauvegarde |
+| Disque extrait | VMDK streamOptimized (gzip `ovf:compression` géré) ou QCOW2 | disque brut **creux** (seuls les blocs présents sont écrits) |
+| Disque de démarrage | premier disque du matériel virtuel | `boot: order=…` / `bootdisk:` ; jamais `efidisk`/`tpmstate`/`cloudinit` |
+| Informations reprises | OS (`vmw:osType`), firmware (`vmw:Config firmware=efi`), vCPU, RAM, contrôleur | `ostype`, `bios: ovmf`, `cores`×`sockets`, `memory`, `scsihw` |
+
+Garde-fous :
+- **Sécurité** : membres d'OVA limités aux fichiers réguliers à la racine (refus des
+  liens, chemins absolus, `..`, sous-dossiers) ; descripteur OVF sans `DOCTYPE`/`ENTITY` ;
+  taille décompressée bornée par la capacité déclarée ; disques découpés (`ovf:chunkSize`) refusés.
+- **Firmware** : en mode `auto`, celui déclaré par la VM (UEFI/BIOS) est utilisé ;
+  une incohérence avec la table de partitions est signalée.
+- **OS** : un OS déclaré différent de celui choisi déclenche un avertissement.
+- **Autres disques** : listés en avertissement (à importer séparément en volumes
+  Block Storage) — seul le disque de démarrage devient une image Glance.
+- **Espace disque** : l'archive puis le disque extrait sont stockés temporairement
+  (archive supprimée après extraction ; marge ×1,6 pour une OVA, ×2,5 pour un vzdump compressé).
+
+Non supporté : sauvegardes de **conteneurs LXC** (`vzdump-lxc-*.tar.*`, signalées
+non migrables dans l'explorateur) et format **Proxmox Backup Server** (dédupliqué,
+à restaurer d'abord). Dépendances : `zstandard` (Python) et `lzop` (paquet système, inclus dans l'image Docker).
+
+---
+
 ## Explorateur de buckets (VMware / Proxmox)
 
 Onglet **Conversion → « Explorer les buckets »** :
@@ -206,6 +240,10 @@ Onglet **Conversion → « Explorer les buckets »** :
    | `*-flat.vmdk`, `*-delta.vmdk`, `*-sesparse.vmdk`, `*-000001.vmdk`, `*-ctk.vmdk`, `*-s001.vmdk` | VMware (fichier annexe) | ❌ (raison affichée) |
    | `vm-<vmid>-disk-<n>.qcow2`, `base-<vmid>-disk-<n>.qcow2`, `…/images/<vmid>/*.qcow2` | Proxmox VE (n° de VM affiché) | ✅ |
    | autre `*.qcow2` | KVM générique | ✅ |
+   | `*.ova` | VMware (archive) | ✅ |
+   | `*.ovf` seul | VMware | ❌ (migrer l'`.ova`) |
+   | `vzdump-qemu-<vmid>-*.vma[.zst\|.gz\|.lzo]` | Proxmox VE (sauvegarde, n° de VM affiché) | ✅ |
+   | `vzdump-lxc-<vmid>-*.tar.*` | Proxmox VE (conteneur) | ❌ |
 
 4. **Pré-vérifier** une image ou toute la sélection (`POST /api/conversion/preflight`) :
    seul le premier Mo est lu (requête *Range*) pour contrôler format réel, sous-format

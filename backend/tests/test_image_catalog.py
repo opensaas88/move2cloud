@@ -42,9 +42,22 @@ def test_classify(key, platform, migratable, vm_id):
         assert info.reason
 
 
-@pytest.mark.parametrize("key", ["a.iso", "b.ova", "c.vma.zst", "d.raw", "folder/"])
+@pytest.mark.parametrize("key", ["a.iso", "d.raw", "folder/", "e.tar.zst", "f.zst"])
 def test_classify_ignores_other_files(key):
     assert image_catalog.classify_disk_image(key) is None
+
+
+@pytest.mark.parametrize("key, fmt, platform, migratable, vm_id", [
+    ("exports/web01.ova", "ova", "vmware", True, None),
+    ("exports/web01.ovf", "ova", "vmware", False, None),
+    ("dump/vzdump-qemu-101-2026_01_01-00_00_00.vma.zst", "vzdump", "proxmox", True, "101"),
+    ("dump/vzdump-qemu-7-2026_01_01-00_00_00.vma.lzo", "vzdump", "proxmox", True, "7"),
+    ("dump/other-backup.vma", "vzdump", "proxmox", True, None),
+    ("dump/vzdump-lxc-200-2026_01_01-00_00_00.tar.zst", "vzdump", "proxmox", False, "200"),
+])
+def test_classify_archives(key, fmt, platform, migratable, vm_id):
+    info = image_catalog.classify_disk_image(key)
+    assert (info.format.value, info.platform.value, info.migratable, info.vm_id) == (fmt, platform, migratable, vm_id)
 
 
 def test_creds_for_bucket():
@@ -231,3 +244,39 @@ def test_s3_list_objects_page(monkeypatch):
     assert page["folders"] == ["a/b/"] and page["next_token"] == "n"
     s3_service.list_objects_page(_creds("b1"), delimiter=None)
     assert "Delimiter" not in fake.params
+
+
+# ── Archives OVA / vzdump ─────────────────────
+
+def test_preflight_endpoint_on_vzdump(client, dummy_s3, monkeypatch):
+    from tests.archive_builders import build_vma, compress, qemu_server_conf
+
+    data = compress(build_vma([("drive-scsi0", b"\x55" * 8192)], conf=qemu_server_conf(ostype="win11")), "zst")
+    _fake_remote(monkeypatch, data)
+    res = client.post("/api/conversion/preflight",
+                      json={"s3_key": "dump/vzdump-qemu-101-2026_01_01-00_00_00.vma.zst", "bucket": "pve-backups"})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["compatible"] is True
+    assert body["report"]["archive"]["os_type"] == "windows"
+    assert body["report"]["archive"]["firmware"] == "uefi"
+
+
+def test_preflight_endpoint_on_ova(client, dummy_s3, monkeypatch, tmp_path):
+    from tests.archive_builders import simple_ova
+
+    simple_ova(tmp_path / "w.ova")
+    _fake_remote(monkeypatch, (tmp_path / "w.ova").read_bytes())
+    res = client.post("/api/conversion/preflight", json={"s3_key": "exports/w.ova"})
+    assert res.status_code == 200
+    assert res.json()["report"]["archive"]["boot_disk"] == "web-disk1.vmdk"
+
+
+def test_upload_accepts_archive_names(client, dummy_s3, monkeypatch):
+    monkeypatch.setattr(
+        s3_service, "generate_presigned_put_url",
+        lambda filename, content_type: {"upload_url": "u", "s3_key": f"vmdk-uploads/{filename}", "method": "PUT"},
+    )
+    for name in ("web.ova", "vzdump-qemu-101-2026_01_01-00_00_00.vma.zst", "b.vma.lzo"):
+        assert client.post("/api/s3/presigned-url", json={"filename": name}).status_code == 200, name
+    assert client.post("/api/s3/presigned-url", json={"filename": "a.tar.zst"}).status_code == 400

@@ -39,9 +39,22 @@ class OSType(str, Enum):
 
 
 class SourceFormat(str, Enum):
-    """Formats d'image disque source acceptés pour la migration."""
+    """
+    Formats source acceptés pour la migration.
+
+    `OVA` et `VZDUMP` sont des archives de VM dont le disque de démarrage est
+    extrait avant conversion ; `RAW` est le format interne d'un disque extrait
+    d'une sauvegarde vzdump (jamais accepté directement en entrée).
+    """
     VMDK = "vmdk"
     QCOW2 = "qcow2"
+    OVA = "ova"        # archive OVF VMware (tar : .ovf + .mf + .vmdk)
+    VZDUMP = "vzdump"  # sauvegarde Proxmox VE au format VMA (.vma[.zst|.gz|.lzo])
+    RAW = "raw"        # interne : disque brut extrait d'une archive VMA
+
+
+# Formats « archive de VM » : le disque est extrait avant la conversion.
+ARCHIVE_FORMATS = frozenset({SourceFormat.OVA, SourceFormat.VZDUMP})
 
 
 class SourcePlatform(str, Enum):
@@ -77,6 +90,11 @@ class CheckLevel(str, Enum):
 SUPPORTED_DISK_EXTENSIONS: dict[str, SourceFormat] = {
     ".vmdk": SourceFormat.VMDK,
     ".qcow2": SourceFormat.QCOW2,
+    ".ova": SourceFormat.OVA,
+    ".vma": SourceFormat.VZDUMP,
+    ".vma.zst": SourceFormat.VZDUMP,
+    ".vma.gz": SourceFormat.VZDUMP,
+    ".vma.lzo": SourceFormat.VZDUMP,
 }
 
 # Nom de fichier d'upload : caractères usuels (lettres Unicode, chiffres, espace,
@@ -104,14 +122,31 @@ def source_format_from_filename(name: str) -> SourceFormat:
         >>> source_format_from_filename("srv-web01.vmdk")
         <SourceFormat.VMDK: 'vmdk'>
     """
+    lowered = PurePosixPath(name).name.lower()
+    # Extension la plus longue d'abord (`.vma.zst` avant `.zst`).
+    for extension in sorted(SUPPORTED_DISK_EXTENSIONS, key=len, reverse=True):
+        if lowered.endswith(extension) and len(lowered) > len(extension):
+            return SUPPORTED_DISK_EXTENSIONS[extension]
     suffix = PurePosixPath(name).suffix.lower()
-    try:
-        return SUPPORTED_DISK_EXTENSIONS[suffix]
-    except KeyError:
-        allowed = ", ".join(SUPPORTED_DISK_EXTENSIONS)
-        raise ValueError(
-            f"Format non supporté ({suffix or 'sans extension'}) : extensions acceptées {allowed}."
-        ) from None
+    allowed = ", ".join(SUPPORTED_DISK_EXTENSIONS)
+    raise ValueError(
+        f"Format non supporté ({suffix or 'sans extension'}) : extensions acceptées {allowed}."
+    )
+
+
+def strip_source_extension(name: str) -> str:
+    """
+    Nom de fichier sans chemin ni extension supportée.
+
+    Example:
+        >>> strip_source_extension("dumps/vzdump-qemu-101-2026_01_01-00_00_00.vma.zst")
+        'vzdump-qemu-101-2026_01_01-00_00_00'
+    """
+    base = PurePosixPath(name).name
+    for extension in sorted(SUPPORTED_DISK_EXTENSIONS, key=len, reverse=True):
+        if base.lower().endswith(extension):
+            return base[: -len(extension)]
+    return PurePosixPath(base).stem
 
 
 # Nom de bucket S3 valide (règles AWS/OVH : 3-63 caractères, minuscules).
@@ -388,6 +423,24 @@ class CompatibilityCheck(BaseModel):
     message: str
 
 
+class ArchiveSummary(BaseModel):
+    """
+    Informations lues dans une archive de VM (descripteur OVF ou configuration
+    Proxmox `qemu-server.conf` d'une sauvegarde vzdump).
+    """
+    format: SourceFormat
+    vm_name: Optional[str] = None
+    guest_os: Optional[str] = Field(default=None, description="OS déclaré (osType VMware / ostype Proxmox)")
+    os_type: Optional[OSType] = Field(default=None, description="Famille d'OS déduite")
+    firmware: Optional[FirmwareType] = Field(default=None, description="Firmware déclaré par la VM")
+    memory_mb: Optional[int] = None
+    cpus: Optional[int] = None
+    boot_disk: Optional[str] = Field(default=None, description="Disque extrait et migré")
+    boot_disk_size_bytes: Optional[int] = None
+    controller: Optional[str] = Field(default=None, description="Contrôleur disque d'origine")
+    other_disks: list[str] = Field(default_factory=list, description="Disques non migrés")
+
+
 class CompatibilityReport(BaseModel):
     """Synthèse des contrôles de compatibilité source → OVHcloud."""
     source_format: Optional[SourceFormat] = None
@@ -397,6 +450,7 @@ class CompatibilityReport(BaseModel):
     qcow2_version: Optional[int] = None
     partition_table: Optional[str] = Field(default=None, description="mbr | gpt | none")
     detected_firmware: Optional[FirmwareType] = None
+    archive: Optional[ArchiveSummary] = Field(default=None, description="Archive OVA / vzdump source")
     checks: list[CompatibilityCheck] = Field(default_factory=list)
 
     def add(self, code: str, level: CheckLevel, message: str) -> None:

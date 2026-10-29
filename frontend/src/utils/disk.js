@@ -1,14 +1,40 @@
 /**
- * Utilitaires « image disque » : formats source supportés (VMDK / QCOW2),
+ * Utilitaires « image disque » : formats source supportés (VMDK, QCOW2,
+ * archives OVA et sauvegardes Proxmox vzdump),
  * validation du nom de fichier (miroir de la validation serveur) et
  * présentation des contrôles de compatibilité.
  */
 
-/** Extensions acceptées → format source. */
-export const DISK_FORMATS = { '.vmdk': 'vmdk', '.qcow2': 'qcow2' }
+/** Extensions acceptées → format source (miroir de schemas.SUPPORTED_DISK_EXTENSIONS). */
+export const DISK_FORMATS = {
+  '.vmdk': 'vmdk',
+  '.qcow2': 'qcow2',
+  '.ova': 'ova',
+  '.vma': 'vzdump',
+  '.vma.zst': 'vzdump',
+  '.vma.gz': 'vzdump',
+  '.vma.lzo': 'vzdump',
+}
 
-/** Valeur de l'attribut `accept` d'un <input type="file">. */
-export const DISK_ACCEPT = Object.keys(DISK_FORMATS).join(',')
+// Extensions de la plus longue à la plus courte (`.vma.zst` avant `.vma`).
+const EXTENSIONS_BY_LENGTH = Object.keys(DISK_FORMATS).sort((a, b) => b.length - a.length)
+
+/**
+ * Valeur de l'attribut `accept` d'un <input type="file"> : les navigateurs ne
+ * comparent que la dernière extension (`.zst`), la validation complète est faite
+ * par `validateDiskFileName`.
+ */
+export const DISK_ACCEPT = [...new Set(Object.keys(DISK_FORMATS).map(e => '.' + e.split('.').pop()))].join(',')
+
+/** Libellés des formats source (fichiers disque et archives de VM). */
+export const FORMAT_LABELS = {
+  vmdk: 'VMDK', qcow2: 'QCOW2', ova: 'OVA', vzdump: 'vzdump', raw: 'RAW',
+}
+
+/** Vrai si le format est une archive de VM (le disque de démarrage est extrait). */
+export function isArchiveFormat(format) {
+  return format === 'ova' || format === 'vzdump'
+}
 
 // Même règle que le backend (schemas.validate_upload_filename).
 const SAFE_NAME_RE = /^[\p{L}\p{N}_][\p{L}\p{N}_ .()+-]{0,199}$/u
@@ -16,12 +42,13 @@ const SAFE_NAME_RE = /^[\p{L}\p{N}_][\p{L}\p{N}_ .()+-]{0,199}$/u
 /**
  * Format source déduit de l'extension, ou null si non supporté.
  * @param {string} name - nom de fichier ou clé S3
- * @returns {'vmdk'|'qcow2'|null}
- * @example diskFormatOf('srv.QCOW2') // 'qcow2'
+ * @returns {'vmdk'|'qcow2'|'ova'|'vzdump'|null}
+ * @example diskFormatOf('vzdump-qemu-101.vma.zst') // 'vzdump'
  */
 export function diskFormatOf(name) {
-  const match = /\.[^./]+$/.exec(name || '')
-  return match ? DISK_FORMATS[match[0].toLowerCase()] || null : null
+  const base = (name || '').split('/').pop().toLowerCase()
+  const ext = EXTENSIONS_BY_LENGTH.find(e => base.endsWith(e) && base.length > e.length)
+  return ext ? DISK_FORMATS[ext] : null
 }
 
 /**
@@ -30,7 +57,8 @@ export function diskFormatOf(name) {
  */
 export function stripDiskExtension(name) {
   const base = (name || '').split('/').pop()
-  return base.replace(/\.(vmdk|qcow2)$/i, '')
+  const ext = EXTENSIONS_BY_LENGTH.find(e => base.toLowerCase().endsWith(e))
+  return ext ? base.slice(0, -ext.length) : base
 }
 
 /**

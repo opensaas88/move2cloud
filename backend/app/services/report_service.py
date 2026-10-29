@@ -73,6 +73,27 @@ _PLATFORM_LABELS = {"vmware": "VMware vSphere / ESXi", "proxmox": "Proxmox VE", 
 _CHECK_LEVEL_LABELS = {"error": "⛔ Bloquant", "warning": "⚠️ Attention", "info": "ℹ️ Info", "ok": "✅ OK"}
 
 
+def _archive_section(task: TaskInfo) -> str:
+    """Section HTML décrivant l'archive OVA / vzdump source (vide sinon)."""
+    archive = task.compatibility.archive if task.compatibility else None
+    if archive is None:
+        return ""
+    label = "OVA (VMware)" if archive.format.value == "ova" else "Sauvegarde vzdump (Proxmox VE)"
+    rows = [
+        _row("Type d'archive", label),
+        _row("VM d'origine", archive.vm_name or "—"),
+        _row("OS déclaré", archive.guest_os or "—"),
+        _row("Firmware déclaré", archive.firmware.value.upper() if archive.firmware else "—"),
+        _row("vCPU / RAM", f"{archive.cpus or '—'} vCPU / {archive.memory_mb or '—'} Mo"),
+        _row("Disque migré", f"{archive.boot_disk or '—'} ({_fmt_size(archive.boot_disk_size_bytes)})"),
+        _row("Contrôleur d'origine", archive.controller or "—"),
+    ]
+    if archive.other_disks:
+        rows.append(_row("Disques non migrés", ", ".join(archive.other_disks)))
+    return f"""<h2 class="sec">📦 Archive source</h2>
+  <table>{"".join(rows)}</table>"""
+
+
 def _compatibility_section(task: TaskInfo) -> str:
     """
     Section HTML des contrôles de compatibilité (vide si non disponibles).
@@ -203,6 +224,8 @@ def render_html(task: TaskInfo) -> str:
   <p class="sub2">Empreintes cryptographiques SHA-256 calculées lors de la migration —
   permettent de prouver que les fichiers n'ont pas été altérés pendant le transfert et la conversion.</p>
   <table>{integrity_rows}</table>''' if integrity_rows else ''}
+
+  {_archive_section(task)}
 
   {_compatibility_section(task)}
 

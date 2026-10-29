@@ -3,6 +3,7 @@ Tests d'intégration avec un vrai qemu-img (ignorés s'il n'est pas installé) :
 images VMDK/QCOW2 réelles, conversion, comparaison, partitions, pipeline complet.
 """
 
+import os
 import shutil
 import subprocess
 
@@ -187,3 +188,97 @@ def test_real_corrupted_qcow2_is_rejected(tmp_path):
     report = CompatibilityReport()
     di._check_qemu_consistency(str(img), "qcow2", report, code="qcow2.check")
     assert report.errors and report.errors[0].code == "qcow2.check"
+
+
+# ══════════════════════ Archives OVA / vzdump ══════════════════════
+
+def _run_pipeline_on(tmp_path, monkeypatch, key, data):
+    """Prépare le pipeline réel (S3 et Glance simulés) sur une source donnée."""
+    uploaded = {}
+
+    def fake_download(s3_key, local_path, progress_callback=None, creds=None, total_size=None):
+        with open(local_path, "wb") as fh:
+            fh.write(data)
+        return len(data)
+
+    def fake_upload(**kwargs):
+        uploaded.update(kwargs)
+        uploaded["qcow2_info"] = di.qemu_img_info(kwargs["qcow2_path"], "qcow2")
+        return "img-archive"
+
+    monkeypatch.setattr(cs, "TEMP_DIR", str(tmp_path / "work"))
+    monkeypatch.setattr(s3_service, "check_object_exists", lambda k, creds=None: {"ContentLength": len(data)})
+    monkeypatch.setattr(s3_service, "read_object_head", lambda k, n, creds=None: data[:n])
+    monkeypatch.setattr(s3_service, "download_from_s3", fake_download)
+    monkeypatch.setattr(glance_service, "upload_to_glance", fake_upload)
+
+    task = cs.create_conversion_task(s3_key=key, image_name="from-archive")
+    return task, uploaded
+
+
+async def test_full_pipeline_from_real_ova(tmp_path, monkeypatch):
+    from tests.archive_builders import build_ova, manifest, ovf_descriptor
+
+    raw, vmdk = tmp_path / "d.raw", tmp_path / "web-disk1.vmdk"
+    _raw_gpt_uefi(raw)
+    _qemu("convert", "-f", "raw", "-O", "vmdk", "-o", "subformat=streamOptimized", str(raw), str(vmdk))
+    disk = vmdk.read_bytes()
+    ovf = ovf_descriptor(disks=(("vmdisk1", "web-disk1.vmdk", 1),), firmware="efi").encode()
+    build_ova(tmp_path / "web.ova", [("web.ovf", ovf), ("web.mf", manifest({"web.ovf": ovf, "web-disk1.vmdk": disk})),
+                                     ("web-disk1.vmdk", disk)])
+
+    key = "exports/web.ova"
+    task, uploaded = _run_pipeline_on(tmp_path, monkeypatch, key, (tmp_path / "web.ova").read_bytes())
+    try:
+        await cs._execute_pipeline(task_id=task.task_id, s3_key=key, image_name="from-archive")
+        assert task.status == TaskStatus.COMPLETED, task.error
+        assert task.source_format == "ova" and task.source_platform == "vmware"
+        assert uploaded["firmware"] == "uefi"
+        assert uploaded["qcow2_info"]["virtual-size"] == 64 * MIB
+        report = task.compatibility
+        assert report.archive.format.value == "ova" and report.archive.boot_disk == "web-disk1.vmdk"
+        assert {"ova.manifest_disk", "vmdk.header", "output.compare"} <= {c.code for c in report.checks}
+        assert report.errors == []
+    finally:
+        cs._tasks.pop(task.task_id, None)
+
+
+async def test_full_pipeline_from_real_vzdump(tmp_path, monkeypatch):
+    from tests.archive_builders import build_vma, compress, qemu_server_conf
+
+    raw = tmp_path / "d.raw"
+    _raw_gpt_uefi(raw)
+    efi = b"efivars".ljust(4096, b"\0")
+    vma = build_vma([("drive-efidisk0", efi), ("drive-scsi0", raw.read_bytes())],
+                    conf=qemu_server_conf(bios="ovmf", ostype="l26"))
+    key = "dump/vzdump-qemu-101-2026_01_01-00_00_00.vma.zst"
+    task, uploaded = _run_pipeline_on(tmp_path, monkeypatch, key, compress(vma, "zst"))
+    try:
+        await cs._execute_pipeline(task_id=task.task_id, s3_key=key, image_name="from-archive")
+        assert task.status == TaskStatus.COMPLETED, task.error
+        assert task.source_format == "vzdump" and task.source_platform == "proxmox"
+        assert uploaded["firmware"] == "uefi"
+        assert uploaded["qcow2_info"]["virtual-size"] == 64 * MIB
+        codes = {c.code for c in task.compatibility.checks}
+        assert {"vzdump.extents", "vzdump.extract", "output.compare", "archive.firmware"} <= codes
+        assert task.compatibility.errors == []
+        # Le disque reconstruit est identique au disque d'origine (compare OK) et le
+        # répertoire de travail est nettoyé.
+        assert not os.listdir(tmp_path / "work")
+    finally:
+        cs._tasks.pop(task.task_id, None)
+
+
+async def test_pipeline_rejects_corrupted_vzdump_before_conversion(tmp_path, monkeypatch):
+    from tests.archive_builders import build_vma, compress, qemu_server_conf
+
+    vma = build_vma([("drive-scsi0", b"\x55" * 8192)], conf=qemu_server_conf(), corrupt_extent=True)
+    key = "dump/vzdump-qemu-102-x.vma.gz"
+    task, uploaded = _run_pipeline_on(tmp_path, monkeypatch, key, compress(vma, "gz"))
+    try:
+        await cs._execute_pipeline(task_id=task.task_id, s3_key=key, image_name="x")
+        assert task.status == TaskStatus.FAILED
+        assert not uploaded
+        assert task.compatibility.errors[0].code == "vzdump.extract"
+    finally:
+        cs._tasks.pop(task.task_id, None)

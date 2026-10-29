@@ -21,7 +21,7 @@ import {
 } from '../api/client'
 import { estimateMonthlyCost, formatEUR } from '../utils/cost'
 import { formatDuration } from '../utils/format'
-import { CHECK_LEVELS, PLATFORMS, stripDiskExtension, summarizeChecks } from '../utils/disk'
+import { CHECK_LEVELS, FORMAT_LABELS, PLATFORMS, stripDiskExtension, summarizeChecks } from '../utils/disk'
 import BucketBrowser from './BucketBrowser'
 
 const TERMINAL = ['completed', 'failed']
@@ -490,13 +490,13 @@ export default function TaskMonitor({ uploadedFile }) {
         {mode === 'single' && (<>
         {/* Sélection du fichier S3 */}
         <div className="space-y-1.5">
-          <label className="field-label">Image disque source — .vmdk ou .qcow2 (Object Storage)</label>
+          <label className="field-label">Source — .vmdk, .qcow2, .ova ou vzdump .vma (Object Storage)</label>
           <div className="flex gap-2">
             <input
               type="text"
               value={selectedKey}
               onChange={(e) => setSelectedKey(e.target.value)}
-              placeholder="vmdk-uploads/mon-image.vmdk ou .qcow2"
+              placeholder="vmdk-uploads/mon-image.vmdk | .qcow2 | .ova | .vma.zst"
               className="input-field flex-1 font-mono"
             />
             <button onClick={loadS3Objects}
@@ -708,7 +708,7 @@ export default function TaskMonitor({ uploadedFile }) {
               </div>
             </div>
             {s3Objects.length === 0 ? (
-              <p className="text-xs text-gray-400">Aucun fichier .vmdk / .qcow2 trouvé dans le bucket.</p>
+              <p className="text-xs text-gray-400">Aucune image (.vmdk, .qcow2, .ova, vzdump) trouvée dans le bucket.</p>
             ) : (
               <div className="max-h-56 overflow-auto rounded-xl border border-gray-200 divide-y divide-gray-100">
                 {s3Objects.map(obj => {
@@ -755,8 +755,8 @@ export default function TaskMonitor({ uploadedFile }) {
         {mode === 'browse' && (<>
           <p className="text-[11px] text-gray-400">
             Parcourez les buckets de votre compte Object Storage pour trouver des images
-            {' '}<span className="font-semibold text-sky-700">VMware</span> (.vmdk) ou
-            {' '}<span className="font-semibold text-orange-700">Proxmox</span> / KVM (.qcow2),
+            {' '}<span className="font-semibold text-sky-700">VMware</span> (.vmdk, archives .ova) ou
+            {' '}<span className="font-semibold text-orange-700">Proxmox</span> / KVM (.qcow2, sauvegardes vzdump),
             pré-vérifiez-les puis migrez la sélection vers OVHcloud Public Cloud.
           </p>
           <BucketBrowser selected={browseSelection} onChange={setBrowseSelection} />
@@ -843,8 +843,13 @@ function CompatibilityPanel({ task, open, onToggle }) {
   const report = task.compatibility
   if (!report || !report.checks?.length) return null
   const { sorted, counts } = summarizeChecks(report)
+  const archive = report.archive
   const facts = [
-    report.source_format && `Source ${report.source_format.toUpperCase()}`,
+    archive && `Archive ${FORMAT_LABELS[archive.format] || archive.format}${archive.vm_name ? ` « ${archive.vm_name} »` : ''}`,
+    archive?.boot_disk && `disque ${archive.boot_disk}`,
+    archive?.guest_os && `OS ${archive.guest_os}`,
+    archive?.cpus && archive?.memory_mb && `${archive.cpus} vCPU / ${archive.memory_mb} Mo`,
+    report.source_format && `Source ${(FORMAT_LABELS[report.source_format] || report.source_format)}`,
     report.vmdk_create_type,
     report.vmdk_adapter_type && `contrôleur ${report.vmdk_adapter_type}`,
     report.qcow2_version && `QCOW2 v${report.qcow2_version}`,

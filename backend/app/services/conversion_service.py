@@ -25,11 +25,11 @@ import subprocess
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Optional
 
 from app.config import TEMP_DIR, config_store, settings
 from app.models.schemas import (
+    ARCHIVE_FORMATS,
     CheckLevel,
     CompatibilityReport,
     DiskBus,
@@ -39,8 +39,10 @@ from app.models.schemas import (
     TaskInfo,
     TaskStatus,
     source_format_from_filename,
+    strip_source_extension,
 )
 from app.services import (
+    archive_extraction,
     disk_inspection,
     glance_service,
     image_catalog,
@@ -335,6 +337,7 @@ class _PipelineContext:
     expected_size: int = 0
     virtual_size: int = 0
     firmware: FirmwareType = FirmwareType.BIOS
+    archive_format: Optional[SourceFormat] = None  # OVA / VZDUMP une fois le disque extrait
 
 
 def _build_context(task_id: str, s3_key: str, image_name: str, **options) -> _PipelineContext:
@@ -342,11 +345,11 @@ def _build_context(task_id: str, s3_key: str, image_name: str, **options) -> _Pi
     work_dir = os.path.join(TEMP_DIR, task_id)
     os.makedirs(work_dir, exist_ok=True)
     filename = os.path.basename(s3_key)
-    qcow2_filename = Path(filename).stem + ".qcow2"
+    base_name = strip_source_extension(filename)
     source_format = source_format_from_filename(filename)
-    # Une source .qcow2 ne doit pas être écrasée par la sortie de même nom.
-    if source_format == SourceFormat.QCOW2:
-        qcow2_filename = Path(filename).stem + ".converted.qcow2"
+    # Suffixe distinct : la sortie ne doit écraser ni une source .qcow2 ni un
+    # .qcow2 extrait d'une archive OVA.
+    qcow2_filename = f"{base_name}.converted.qcow2"
     return _PipelineContext(
         task_id=task_id, s3_key=s3_key, image_name=image_name,
         min_disk_gb=options.get("min_disk_gb", 0),
@@ -396,8 +399,25 @@ def inspect_remote_header(s3_key: str, source_format: SourceFormat, s3_creds=Non
     """
     header = s3_service.read_object_head(s3_key, settings.preflight_header_bytes, creds=s3_creds)
     report = CompatibilityReport()
-    disk_inspection.inspect_header(header, source_format, report)
+    if source_format in ARCHIVE_FORMATS:
+        archive_extraction.inspect_archive_head(header, os.path.basename(s3_key), source_format, report)
+    else:
+        disk_inspection.inspect_header(header, source_format, report)
     return report
+
+
+# Espace disque supplémentaire requis par une archive (archive + disque extrait),
+# exprimé en multiple de la taille de l'archive. Une sauvegarde vzdump
+# compressée se décompresse typiquement 2 à 3 fois.
+_ARCHIVE_SPACE_FACTOR = {SourceFormat.OVA: 1.6, SourceFormat.VZDUMP: 2.5}
+
+
+def _space_needed(ctx: "_PipelineContext") -> int:
+    """Taille de référence pour la vérification d'espace disque (cf. `_check_disk_space`)."""
+    factor = _ARCHIVE_SPACE_FACTOR.get(ctx.source_format, 1)
+    if ctx.source_format == SourceFormat.VZDUMP and not archive_extraction.vma_compression(ctx.filename):
+        factor = _ARCHIVE_SPACE_FACTOR[SourceFormat.OVA]
+    return int(ctx.expected_size * factor)
 
 
 def preflight_image(s3_key: str, s3_creds=None) -> dict:
@@ -439,11 +459,12 @@ async def _step_preflight(ctx: _PipelineContext) -> None:
     head = await _run_blocking(lambda: s3_service.check_object_exists(ctx.s3_key, creds=ctx.s3_creds))
     ctx.expected_size = head.get("ContentLength", 0)
 
-    if ctx.expected_size and not _check_disk_space(ctx.expected_size):
+    needed = _space_needed(ctx)
+    if ctx.expected_size and not _check_disk_space(needed):
         raise RuntimeError(
             f"Espace disque insuffisant pour la conversion. "
             f"Fichier : {ctx.expected_size // (1024*1024)} Mo, "
-            f"espace nécessaire : ~{int(ctx.expected_size * 2.5) // (1024*1024)} Mo"
+            f"espace nécessaire : ~{int(needed * 2.5) // (1024*1024)} Mo"
         )
 
     _update_task(ctx.task_id, progress=3,
@@ -496,6 +517,44 @@ async def _step_download(ctx: _PipelineContext) -> None:
         logger.info(f"SHA-256 source ({ctx.filename}) : {source_sha256}")
 
 
+async def _step_extract_archive(ctx: _PipelineContext) -> None:
+    """
+    Étape 1a — Archives OVA / vzdump : extraction du disque de démarrage.
+
+    Le manifeste OVA ou les MD5 des extents VMA sont vérifiés pendant
+    l'extraction ; l'archive est supprimée ensuite et le pipeline continue sur
+    le disque extrait (VMDK / QCOW2 / RAW). La configuration de la VM d'origine
+    (OS, firmware, vCPU/RAM, autres disques) est confrontée aux options choisies.
+    """
+    if ctx.source_format not in ARCHIVE_FORMATS:
+        return
+    label = "OVA" if ctx.source_format == SourceFormat.OVA else "vzdump"
+    _update_task(ctx.task_id, progress=38, message=f"Extraction du disque de l'archive {label}…")
+    ctx.report.source_format = ctx.source_format
+    try:
+        extracted = await _run_blocking(
+            archive_extraction.extract_archive,
+            ctx.source_path, ctx.filename, ctx.source_format, ctx.work_dir, ctx.report,
+        )
+    except archive_extraction.ArchiveError:
+        _fail_if_incompatible(ctx)
+        raise
+
+    _cleanup_files(ctx.source_path)  # l'archive n'est plus nécessaire
+    ctx.archive_format = ctx.source_format
+    ctx.source_path, ctx.source_format = extracted.path, extracted.format
+    # La taille virtuelle sera relue sur le disque extrait (en-tête / qemu-img).
+    ctx.report.virtual_size_bytes = None
+    ctx.requested_firmware = archive_extraction.apply_vm_hints(
+        extracted.summary, ctx.os_type, ctx.requested_firmware, ctx.report
+    )
+    _publish_report(ctx)
+
+    allocated = os.stat(ctx.source_path).st_blocks * 512
+    if not _check_disk_space(allocated):
+        raise RuntimeError("Espace disque insuffisant pour convertir le disque extrait de l'archive.")
+
+
 async def _step_inspect_source(ctx: _PipelineContext) -> None:
     """Étape 1b — Contrôles complets de la source (en-tête + qemu-img info/check)."""
     _update_task(ctx.task_id, progress=38,
@@ -505,9 +564,11 @@ async def _step_inspect_source(ctx: _PipelineContext) -> None:
         with open(ctx.source_path, "rb") as handle:
             return handle.read(settings.preflight_header_bytes)
 
-    header = await _run_blocking(_read_header)
-    disk_inspection.inspect_header(header, ctx.source_format, ctx.report)
-    _fail_if_incompatible(ctx)  # jamais de qemu-img sur un en-tête refusé
+    # Un disque brut (extrait d'un vzdump) n'a pas d'en-tête à contrôler.
+    if ctx.source_format != SourceFormat.RAW:
+        header = await _run_blocking(_read_header)
+        disk_inspection.inspect_header(header, ctx.source_format, ctx.report)
+        _fail_if_incompatible(ctx)  # jamais de qemu-img sur un en-tête refusé
 
     await _run_blocking(disk_inspection.inspect_with_qemu, ctx.source_path, ctx.source_format, ctx.report)
     ctx.virtual_size = ctx.report.virtual_size_bytes or 0
@@ -681,6 +742,7 @@ async def _execute_pipeline(task_id: str, s3_key: str, image_name: str, **option
     try:
         await _step_preflight(ctx)
         await _step_download(ctx)
+        await _step_extract_archive(ctx)
         await _step_inspect_source(ctx)
         await _step_convert(ctx)
         await _step_prepare_boot(ctx)

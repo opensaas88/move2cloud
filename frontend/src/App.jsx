@@ -3,7 +3,7 @@
  *
  * Organise le workflow en 3 étapes :
  *   1. Configuration (credentials S3 + OVH)
- *   2. Upload (envoi de l'image .vmdk ou .qcow2 vers S3)
+ *   2. Upload (envoi de l'image .vmdk / .qcow2 ou de l'archive .ova / vzdump vers S3)
  *   3. Conversion & Import (VMDK / QCOW2 → QCOW2 contrôlé → Glance)
  *
  * Look & feel : tableau de bord clair et épuré (cartes blanches,
@@ -155,8 +155,10 @@ export default function App() {
           </h2>
           <p className="text-[15px] text-gray-400 mt-2 max-w-md mx-auto">
             Migrez vos images VMware{' '}
-            <span className="font-mono text-gray-500">.vmdk</span> ou{' '}
-            <span className="font-mono text-gray-500">.qcow2</span> vers OVHcloud
+            <span className="font-mono text-gray-500">.vmdk</span>,{' '}
+            <span className="font-mono text-gray-500">.ova</span>, Proxmox{' '}
+            <span className="font-mono text-gray-500">.qcow2</span> /{' '}
+            <span className="font-mono text-gray-500">vzdump</span> vers OVHcloud
             Public Cloud — Object Storage, contrôles de compatibilité, conversion QCOW2 et import Glance.
           </p>
         </div>

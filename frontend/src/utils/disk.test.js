@@ -9,6 +9,13 @@ describe('diskFormatOf', () => {
     expect(diskFormatOf('a.vmdk')).toBe('vmdk')
     expect(diskFormatOf('dir/B.QCOW2')).toBe('qcow2')
   })
+  it('reconnaît les archives', () => {
+    expect(diskFormatOf('a.ova')).toBe('ova')
+    expect(diskFormatOf('dump/vzdump-qemu-1.VMA.ZST')).toBe('vzdump')
+    expect(diskFormatOf('a.vma.lzo')).toBe('vzdump')
+    expect(diskFormatOf('a.zst')).toBeNull()
+    expect(diskFormatOf('.vma')).toBeNull()
+  })
   it('refuse les autres formats', () => {
     expect(diskFormatOf('a.vhdx')).toBeNull()
     expect(diskFormatOf('a')).toBeNull()
@@ -20,6 +27,8 @@ describe('stripDiskExtension', () => {
   it('retire le préfixe et l’extension', () => {
     expect(stripDiskExtension('vmdk-uploads/web01.qcow2')).toBe('web01')
     expect(stripDiskExtension('db.VMDK')).toBe('db')
+    expect(stripDiskExtension('dump/vzdump-qemu-101-x.vma.zst')).toBe('vzdump-qemu-101-x')
+    expect(stripDiskExtension('web.ova')).toBe('web')
   })
 })
 
@@ -36,7 +45,12 @@ describe('validateDiskFileName', () => {
     expect(validateDiskFileName('.hidden.vmdk')).toMatch(/invalide/)
   })
   it('expose la liste accept', () => {
-    expect(DISK_ACCEPT).toBe('.vmdk,.qcow2')
+    expect(DISK_ACCEPT).toBe('.vmdk,.qcow2,.ova,.vma,.zst,.gz,.lzo')
+  })
+  it('accepte les archives OVA et vzdump', () => {
+    expect(validateDiskFileName('web.ova')).toBe('')
+    expect(validateDiskFileName('vzdump-qemu-101-2026_01_01-00_00_00.vma.zst')).toBe('')
+    expect(validateDiskFileName('vzdump-lxc-200.tar.zst')).toMatch(/Format non supporté/)
   })
 })
 

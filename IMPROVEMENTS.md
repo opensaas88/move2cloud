@@ -37,8 +37,9 @@ Les **⚡ quick wins** sont des changements à faible effort et fort rapport bé
 > de taille **uniquement si les partitions tiennent**, attente `active` + vérification
 > **taille/MD5/SHA-512** dans Glance, validation stricte des requêtes.
 > ✅ **Explorateur de buckets** (VMware / Proxmox) + endpoint de **pré-vérification**.
-> Pistes : support des archives **OVA** (extraction du VMDK streamOptimized) et des
-> sauvegardes Proxmox **vzdump** (`.vma.zst`), inspection
+> ✅ **Archives OVA et sauvegardes vzdump** (lecteur VMA intégré, manifeste / MD5 vérifiés).
+> Pistes : migration des **disques secondaires** en volumes Block Storage (Cinder),
+> restauration depuis **Proxmox Backup Server**, inspection
 > invitée via **libguestfs** (`virt-inspector` : OS, pilotes virtio, fstab),
 > injection automatique des pilotes (`virt-v2v`).
 >

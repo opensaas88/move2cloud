@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { listBuckets, browseBucket, preflightImage } from '../api/client'
 import { formatSize } from '../utils/format'
-import { PLATFORMS, breadcrumbs, folderLabel, selectionId } from '../utils/disk'
+import { FORMAT_LABELS, PLATFORMS, breadcrumbs, folderLabel, isArchiveFormat, selectionId } from '../utils/disk'
 
 const PLATFORM_FILTERS = [
   { id: 'all', label: 'Toutes' },
@@ -27,6 +27,21 @@ const PLATFORM_FILTERS = [
   { id: 'proxmox', label: 'Proxmox' },
   { id: 'kvm', label: 'KVM' },
 ]
+
+/** Résumé lisible d'une pré-vérification réussie (format, archive, taille virtuelle). */
+function describePreflight(report) {
+  const archive = report.archive
+  const parts = [
+    archive
+      ? `${FORMAT_LABELS[archive.format]}${archive.vm_name ? ` « ${archive.vm_name} »` : ''} → disque ${archive.boot_disk || '?'}`
+      : report.vmdk_create_type || FORMAT_LABELS[report.source_format] || report.source_format,
+    archive?.guest_os && `OS ${archive.guest_os}`,
+    archive?.firmware && archive.firmware.toUpperCase(),
+    report.virtual_size_bytes && `disque virtuel ${formatSize(report.virtual_size_bytes)}`,
+    archive?.other_disks?.length && `${archive.other_disks.length} autre(s) disque(s) non migré(s)`,
+  ]
+  return parts.filter(Boolean).join(', ')
+}
 
 /** Extrait un message d'erreur lisible d'une réponse axios. */
 function errorMessage(err) {
@@ -229,6 +244,12 @@ export default function BucketBrowser({ selected, onChange }) {
                 <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${meta.cls || ''}`}>
                   {meta.label || img.platform}{img.vm_id ? ` #${img.vm_id}` : ''}
                 </span>
+                {isArchiveFormat(img.format) && (
+                  <span className="px-1.5 py-0.5 rounded border text-[10px] font-semibold text-gray-600 bg-gray-50 border-gray-200"
+                    title="Archive de VM : le disque de démarrage sera extrait">
+                    {FORMAT_LABELS[img.format]}
+                  </span>
+                )}
                 <span className="text-gray-400 w-16 text-right">{formatSize(img.size)}</span>
                 {img.migratable && (
                   <button onClick={() => runPreflight(img)} title="Pré-vérifier l'en-tête de l'image"
@@ -245,8 +266,7 @@ export default function BucketBrowser({ selected, onChange }) {
               {check?.report && (
                 <p className={`mt-1 ml-7 text-[11px] ${check.compatible ? 'text-brand-600' : 'text-red-500'}`}>
                   {check.compatible
-                    ? `Compatible — ${(check.report.vmdk_create_type || check.report.source_format || '').toString()}`
-                      + (check.report.virtual_size_bytes ? `, disque virtuel ${formatSize(check.report.virtual_size_bytes)}` : '')
+                    ? `Compatible — ${describePreflight(check.report)}`
                     : check.report.checks.filter(c => c.level === 'error').map(c => c.message).join(' ')}
                 </p>
               )}
@@ -256,7 +276,7 @@ export default function BucketBrowser({ selected, onChange }) {
 
         {!loading && listing.folders.length === 0 && visibleImages.length === 0 && (
           <p className="px-3 py-4 text-xs text-gray-400 text-center">
-            Aucune image VMware (.vmdk) ou Proxmox / KVM (.qcow2) {recursive ? 'dans cette arborescence' : 'dans ce dossier'}.
+            Aucune image VMware (.vmdk, .ova) ou Proxmox / KVM (.qcow2, vzdump) {recursive ? 'dans cette arborescence' : 'dans ce dossier'}.
           </p>
         )}
         {loading && (
