@@ -358,6 +358,7 @@ Variables associées (`backend/.env.example`) : `VERIFY_CONVERSION`,
 | `POST` | `/api/settings/ovh` | Configurer credentials OpenStack |
 | `POST` | `/api/settings/all` | Configurer S3 + OVH en une requête |
 | `GET`  | `/api/settings/status` | État de la configuration (sans secrets) |
+| `POST` | `/api/settings/disconnect` | Déconnexion : effacer les identifiants du profil actif |
 | `POST` | `/api/settings/test/s3` | Tester la connexion Object Storage (+ CORS) |
 | `POST` | `/api/settings/test/ovh` | Tester la connexion OpenStack |
 | `GET`  | `/api/settings/profiles` | Lister les profils clients (multi-tenant) |

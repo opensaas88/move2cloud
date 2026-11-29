@@ -50,6 +50,10 @@ export const saveOVHCredentials = (creds) =>
 export const getConfigStatus = () =>
   api.get('/settings/status')
 
+/** Déconnexion : effacer les identifiants du profil actif (pour les resaisir) */
+export const disconnectCredentials = () =>
+  api.post('/settings/disconnect')
+
 /** Tester la connexion S3 */
 export const testS3Connection = () =>
   api.post('/settings/test/s3')

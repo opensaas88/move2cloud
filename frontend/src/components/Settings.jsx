@@ -6,11 +6,11 @@
 import { useState, useEffect } from 'react'
 import {
   CloudCog, CheckCircle2, XCircle, Loader2,
-  ChevronDown, ShieldCheck
+  ChevronDown, ShieldCheck, LogOut
 } from 'lucide-react'
 import {
   saveS3Credentials, saveOVHCredentials,
-  testS3Connection, testOVHConnection, getConfigStatus
+  testS3Connection, testOVHConnection, getConfigStatus, disconnectCredentials
 } from '../api/client'
 import ProfileSelector from './ProfileSelector'
 import Notifications from './Notifications'
@@ -96,6 +96,7 @@ export default function Settings({ onConfigured }) {
   const [ovhError, setOvhError] = useState('')
   const [s3Open, setS3Open] = useState(true)
   const [ovhOpen, setOvhOpen] = useState(true)
+  const [disconnecting, setDisconnecting] = useState(false)
 
   // Charger l'état de la configuration (au montage et à chaque changement de profil)
   const loadStatus = () => {
@@ -153,10 +154,55 @@ export default function Settings({ onConfigured }) {
     }
   }
 
+  // ── Déconnexion : effacer les identifiants pour les resaisir ──
+  const handleDisconnect = async () => {
+    if (disconnecting) return
+    if (!window.confirm(
+      'Déconnexion : effacer les identifiants du profil actif ? '
+      + 'Vous pourrez les resaisir ensuite.'
+    )) return
+    setDisconnecting(true)
+    try {
+      await disconnectCredentials()
+    } catch { /* best-effort : on réinitialise l'UI de toute façon */ } finally {
+      // Vider les champs sensibles et réactiver la saisie
+      setS3((prev) => ({ ...prev, access_key: '', secret_key: '' }))
+      setOvh((prev) => ({ ...prev, password: '' }))
+      setS3Status(null); setOvhStatus(null)
+      setS3Error(''); setOvhError('')
+      setS3Open(true); setOvhOpen(true)
+      onConfigured?.(false)
+      setDisconnecting(false)
+    }
+  }
+
   return (
     <div className="space-y-5 animate-slide-up">
       {/* ── Sélecteur de profil client (multi-tenant MSP) ── */}
       <ProfileSelector onProfileChange={handleProfileChange} />
+
+      {/* ── Bandeau déconnexion (visible une fois des identifiants enregistrés) ── */}
+      {(s3Status === 'ok' || ovhStatus === 'ok') && (
+        <div className="card px-5 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-sm text-gray-600">
+            <CheckCircle2 className="w-4 h-4 text-brand-500 flex-shrink-0" />
+            <span>Identifiants enregistrés pour ce profil.</span>
+          </div>
+          <button
+            onClick={handleDisconnect}
+            disabled={disconnecting}
+            title="Effacer les identifiants pour les resaisir"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold
+              border border-gray-200 text-gray-600 hover:bg-gray-50 hover:border-gray-300
+              disabled:opacity-40 transition-colors flex-shrink-0"
+          >
+            {disconnecting
+              ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              : <LogOut className="w-3.5 h-3.5" />}
+            Déconnexion
+          </button>
+        </div>
+      )}
 
       {/* ── Section Object Storage ────────────── */}
       <section className="card overflow-hidden">

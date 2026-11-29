@@ -239,6 +239,26 @@ class ConfigStore:
         current = self._current()
         return current["s3"] is not None and current["ovh"] is not None
 
+    def clear_active(self) -> None:
+        """
+        Efface les credentials (S3 + OpenStack) du **profil actif** uniquement,
+        sans toucher aux autres profils ni au profil lui-même.
+
+        Utilisé par la « déconnexion » : l'opérateur peut ainsi resaisir des
+        identifiants pour le client courant. Les clients boto3/OpenStack en cache
+        ne sont pas purgés : indexés par signature de credentials, ils ne seront
+        plus sélectionnés tant que les mêmes identifiants ne sont pas ressaisis.
+
+        Example:
+            >>> config_store.s3 = creds_s3
+            >>> config_store.clear_active()
+            >>> config_store.is_configured
+            False
+        """
+        current = self._current()
+        current["s3"] = None
+        current["ovh"] = None
+
     # ── Gestion des profils clients ────────────────────────
     @staticmethod
     def _normalize(name: str) -> str:

@@ -100,3 +100,46 @@ def test_profiles_endpoints(client):
 def test_create_profile_invalid_name_returns_400(client):
     res = client.post("/api/settings/profiles", json={"name": "bad/name"})
     assert res.status_code == 400
+
+
+# ── Déconnexion (effacement des identifiants du profil actif) ──
+def test_clear_active_only_affects_active_profile():
+    # Profil "default" configuré
+    config_store.s3 = _s3("bucket-default")
+    config_store.ovh = _ovh()
+    # Profil "client-a" configuré
+    config_store.create_profile("client-a")
+    config_store.s3 = _s3("bucket-a")
+    config_store.ovh = _ovh()
+
+    # Déconnexion sur client-a (actif)
+    config_store.clear_active()
+    assert config_store.s3 is None
+    assert config_store.ovh is None
+    assert config_store.is_configured is False
+
+    # Le profil default garde ses identifiants
+    config_store.select_profile(DEFAULT_PROFILE)
+    assert config_store.s3.bucket_name == "bucket-default"
+    assert config_store.is_configured is True
+
+
+def test_clear_active_is_idempotent():
+    config_store.clear_active()  # déjà vide
+    config_store.clear_active()
+    assert config_store.is_configured is False
+
+
+def test_disconnect_endpoint(client):
+    config_store.s3 = _s3("b")
+    config_store.ovh = _ovh()
+    assert client.get("/api/settings/status").json()["s3_configured"] is True
+
+    res = client.post("/api/settings/disconnect")
+    assert res.status_code == 200
+    assert res.json()["active_profile"] == DEFAULT_PROFILE
+
+    status = client.get("/api/settings/status").json()
+    assert status["s3_configured"] is False
+    assert status["ovh_configured"] is False
+

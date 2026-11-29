@@ -171,6 +171,21 @@ async def test_notifications():
     return {"message": "Notification de test envoyée", **result}
 
 
+@router.post("/disconnect", summary="Déconnexion : effacer les identifiants du profil actif")
+async def disconnect():
+    """
+    Efface les credentials S3 + OpenStack du **profil actif** afin de permettre
+    à l'opérateur de les resaisir (déconnexion). Les autres profils ne sont pas
+    affectés. Opération idempotente (sans effet si déjà vide).
+
+    Returns:
+        dict: message de confirmation et nom du profil concerné.
+    """
+    config_store.clear_active()
+    logger.info(f"Identifiants effacés pour le profil actif : {config_store.active_profile}")
+    return {"message": "Identifiants effacés", "active_profile": config_store.active_profile}
+
+
 @router.post("/test/s3", summary="Tester la connexion OVH Object Storage")
 async def test_s3():
     """Teste la connexion Object Storage avec les credentials actuelles."""
