@@ -199,9 +199,28 @@ def test_analyze_boot_auto_and_forced_mismatch():
     assert di.analyze_boot(uefi, FirmwareType.AUTO, OSType.LINUX, DiskBus.SCSI, report) == FirmwareType.UEFI
     assert report.detected_firmware == FirmwareType.UEFI
 
+    # BIOS forcé sur un disque GPT UEFI-only : non amorçable → bloquant
     report = CompatibilityReport()
     assert di.analyze_boot(uefi, FirmwareType.BIOS, OSType.LINUX, DiskBus.SCSI, report) == FirmwareType.BIOS
-    assert "boot.firmware" in [c.code for c in report.warnings]
+    assert [c.code for c in report.errors] == ["boot.firmware"]
+
+
+def test_uefi_on_mbr_without_esp_is_blocking():
+    """Cas réel : Windows MBR (SeaBIOS) importé en UEFI → écran TianoCore figé."""
+    windows_mbr = di.parse_partition_layout(mbr([(0x07, 2048, 204800, True), (0x07, 206848, 335333376, False)]))
+    report = CompatibilityReport()
+    di.analyze_boot(windows_mbr, FirmwareType.UEFI, OSType.WINDOWS, DiskBus.VIRTIO, report)
+    assert [c.code for c in report.errors] == ["boot.firmware"]
+    assert "TianoCore" in report.errors[0].message
+
+
+def test_hybrid_gpt_accepts_both_firmwares():
+    hybrid = di.parse_partition_layout(gpt_disk_head(
+        [(BIOS_BOOT_GUID, 2048, 4095), (ESP_GUID, 4096, 20000), (LINUX_FS_GUID, 20001, 90000)]))
+    for firmware in (FirmwareType.BIOS, FirmwareType.UEFI):
+        report = CompatibilityReport()
+        di.analyze_boot(hybrid, firmware, OSType.LINUX, DiskBus.SCSI, report)
+        assert report.errors == []
 
 
 def test_analyze_boot_windows_virtio_warning():

@@ -154,7 +154,11 @@ def build_hardware_properties(disk_bus: str, os_type: str, firmware: str = "bios
     Args:
         disk_bus: "scsi" (virtio-scsi, recommandé OVH), "virtio" ou "ide".
         os_type: "linux" ou "windows".
-        firmware: "bios" ou "uefi" (UEFI → machine q35, requise par OVHcloud).
+        firmware: "bios" ou "uefi". Toujours déclaré explicitement : sans
+            `hw_firmware_type`, le firmware dépend des réglages par défaut de la
+            région / du flavor, qui peuvent être UEFI + q35 — une image BIOS (MBR)
+            reste alors bloquée sur l'écran TianoCore.
+            UEFI → machine q35 ; BIOS → machine pc (i440fx, SeaBIOS).
 
     Returns:
         Dictionnaire de propriétés `hw_*` / `os_type`.
@@ -174,6 +178,9 @@ def build_hardware_properties(disk_bus: str, os_type: str, firmware: str = "bios
     if firmware == "uefi":
         props["hw_firmware_type"] = "uefi"
         props["hw_machine_type"] = "q35"
+    else:
+        props["hw_firmware_type"] = "bios"
+        props["hw_machine_type"] = "pc"
     return props
 
 

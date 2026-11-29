@@ -701,7 +701,10 @@ def analyze_boot(
                    f"Table de partitions {layout.table.upper()} détectée, firmware {detected.value.upper()}.")
 
     resolved = detected if requested == FirmwareType.AUTO else requested
-    if requested != FirmwareType.AUTO and requested != detected and layout.table != "none":
+    blocking = _firmware_blocker(layout, resolved)
+    if blocking:
+        report.add("boot.firmware", CheckLevel.ERROR, blocking)
+    elif requested != FirmwareType.AUTO and requested != detected and layout.table != "none":
         report.add("boot.firmware", CheckLevel.WARNING,
                    f"Firmware forcé à {requested.value.upper()} alors que le disque semble "
                    f"{detected.value.upper()} : risque d'échec de démarrage.")
@@ -711,6 +714,25 @@ def analyze_boot(
 
     _check_guest_drivers(os_type, disk_bus, report)
     return resolved
+
+
+def _firmware_blocker(layout: PartitionLayout, firmware: FirmwareType) -> Optional[str]:
+    """
+    Message bloquant si le firmware retenu ne peut pas démarrer ce disque.
+
+    - UEFI sans partition système EFI : aucun chargeur UEFI (écran TianoCore figé) ;
+    - BIOS sur un disque GPT avec ESP mais sans partition « BIOS boot » : aucun
+      chargeur BIOS.
+    """
+    if layout.table == "none":
+        return None
+    if firmware == FirmwareType.UEFI and not layout.has_esp:
+        return (f"Démarrage UEFI impossible : disque {layout.table.upper()} sans partition système EFI "
+                "(l'instance resterait bloquée sur l'écran TianoCore). Choisissez le firmware BIOS.")
+    if firmware == FirmwareType.BIOS and layout.table == "gpt" and layout.has_esp and not layout.has_bios_boot:
+        return ("Démarrage BIOS impossible : disque GPT avec partition EFI mais sans partition "
+                "« BIOS boot ». Choisissez le firmware UEFI.")
+    return None
 
 
 def _check_guest_drivers(os_type: OSType, disk_bus: DiskBus, report: CompatibilityReport) -> None:

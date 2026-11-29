@@ -11,7 +11,8 @@ import app.services.glance_service as gs
 def test_hardware_properties_bios_scsi():
     props = gs.build_hardware_properties("scsi", "linux", "bios")
     assert props["hw_scsi_model"] == "virtio-scsi"
-    assert "hw_firmware_type" not in props and "hw_machine_type" not in props
+    # BIOS toujours déclaré explicitement (pas de dépendance au défaut de la région)
+    assert props["hw_firmware_type"] == "bios" and props["hw_machine_type"] == "pc"
 
 
 def test_hardware_properties_uefi_virtio_blk():

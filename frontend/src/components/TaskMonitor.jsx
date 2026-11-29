@@ -874,7 +874,7 @@ function FirmwareSelect({ value, onChange }) {
       <label className="field-label">Firmware de démarrage</label>
       <select value={value} onChange={(e) => onChange(e.target.value)} className="input-field">
         <option value="auto">Automatique — détecté via la table de partitions (recommandé)</option>
-        <option value="bios">BIOS (legacy)</option>
+        <option value="bios">BIOS (hw_firmware_type=bios, machine pc)</option>
         <option value="uefi">UEFI (hw_firmware_type=uefi, machine q35)</option>
       </select>
     </div>

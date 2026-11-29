@@ -739,6 +739,7 @@ async def _step_prepare_boot(ctx: _PipelineContext) -> None:
     ctx.firmware = disk_inspection.analyze_boot(
         layout, ctx.requested_firmware, ctx.os_type, ctx.disk_bus, ctx.report
     )
+    _fail_if_incompatible(ctx)  # firmware incompatible avec le disque : instance non amorçable
     min_disk_gb, shrink = disk_inspection.plan_min_disk(
         ctx.virtual_size, ctx.min_disk_gb, layout, ctx.report
     )

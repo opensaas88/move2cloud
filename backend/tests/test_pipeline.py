@@ -356,3 +356,25 @@ async def test_conversion_failure_marks_task_failed(_mock_pipeline, monkeypatch)
         assert "VMDK" in task.error
     finally:
         cs._tasks.pop(task.task_id, None)
+
+
+async def test_forced_uefi_on_mbr_disk_fails_before_upload(_mock_pipeline):
+    """UEFI demandé pour un disque MBR sans partition EFI : refus avant l'import Glance."""
+    task = cs.create_conversion_task(s3_key="vmdk-uploads/x.vmdk", image_name="img", firmware="uefi")
+    try:
+        await _run(task.task_id, firmware="uefi")
+        assert task.status == TaskStatus.FAILED
+        assert "upload" not in _mock_pipeline["order"]
+        assert task.compatibility.errors[0].code == "boot.firmware"
+    finally:
+        cs._tasks.pop(task.task_id, None)
+
+
+async def test_bios_image_declares_firmware_explicitly(_mock_pipeline):
+    task = cs.create_conversion_task(s3_key="vmdk-uploads/x.vmdk", image_name="img")
+    try:
+        await _run(task.task_id)
+        assert task.status == TaskStatus.COMPLETED
+        assert _mock_pipeline["upload_kwargs"]["firmware"] == "bios"
+    finally:
+        cs._tasks.pop(task.task_id, None)

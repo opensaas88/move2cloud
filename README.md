@@ -317,7 +317,8 @@ le rapport HTML et la notification de fin).
 | | `qemu-img check` : corruption de métadonnées ⛔ ; clusters orphelins ⚠️ | ⛔ / ⚠️ |
 | Conversion | `qemu-img compare` source ↔ QCOW2 (désactivable : `VERIFY_CONVERSION=false`) | ⛔ |
 | | QCOW2 produit autonome, taille virtuelle identique, `qemu-img check` | ⛔ |
-| Démarrage | Table de partitions MBR/GPT ; **firmware détecté** (GPT + ESP sans partition BIOS boot → UEFI) → `hw_firmware_type=uefi` + `hw_machine_type=q35` | ℹ️ / ⚠️ |
+| Démarrage | Table de partitions MBR/GPT ; **firmware détecté** (GPT + ESP sans partition BIOS boot → UEFI) et **toujours déclaré explicitement** : `hw_firmware_type=uefi` + `hw_machine_type=q35`, ou `hw_firmware_type=bios` + `hw_machine_type=pc` (sinon le défaut de la région/flavor s'applique et peut être UEFI) | ℹ️ / ⚠️ |
+| | Firmware incompatible avec le disque (UEFI sur MBR sans partition EFI → écran TianoCore figé ; BIOS sur GPT UEFI-only) | ⛔ |
 | | Firmware forcé différent du firmware détecté ; disque sans table de partitions | ⚠️ |
 | | Windows sur bus VirtIO : pilotes `vioscsi`/`viostor`/`NetKVM` requis ; Linux : modules virtio dans l'initramfs | ⚠️ / ℹ️ |
 | Dimensionnement | `min_disk` = taille virtuelle **arrondie au Go supérieur** (Nova refuse un flavor plus petit) ; réduction (`--shrink`) **seulement si toutes les partitions tiennent** dans le disque cible, sinon taille d'origine conservée | ⚠️ |
