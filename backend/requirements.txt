@@ -23,7 +23,7 @@ openstacksdk==4.2.0
 # Utilitaires
 python-multipart==0.0.31
 httpx==0.28.1
-requests>=2.31.0
+requests>=2.33.0
 
 # Authentification : cookies de session signés (Starlette SessionMiddleware)
 itsdangerous==2.2.0
