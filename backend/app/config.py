@@ -16,6 +16,7 @@ de mélanger les credentials de plusieurs clients dans un singleton partagé.
 
 import os
 import re
+from contextvars import ContextVar, Token
 from typing import Annotated, Optional
 
 from pydantic import field_validator
@@ -190,6 +191,13 @@ DEFAULT_PROFILE = "default"
 #  Caractères autorisés dans un nom de profil (clé de registre + libellé rapport).
 _PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9 ._\-]{1,64}$")
 
+#  Profil actif du contexte courant (SEC-25). Une requête HTTP le reçoit de sa
+#  session (middleware `bind_session_profile`, `main.py`) ; une tâche asyncio en
+#  hérite à sa création. Il était auparavant un attribut du singleton, donc
+#  partagé par tous les opérateurs : un changement de profil dans un navigateur
+#  réorientait les téléversements des autres vers le bucket d'un autre client.
+_current_profile: ContextVar[Optional[str]] = ContextVar("cmt_current_profile", default=None)
+
 
 class ConfigStore:
     """
@@ -199,6 +207,11 @@ class ConfigStore:
     Le profil « actif » est exposé via les propriétés `s3` / `ovh`, ce qui
     préserve la compatibilité avec le code existant (services S3 / Glance), tout
     en évitant de mélanger les credentials de plusieurs clients.
+
+    Le registre des profils est partagé ; le **choix** du profil actif ne l'est
+    pas : il vit dans le contexte de la requête (session de l'opérateur), cf.
+    `_current_profile`. Hors requête (tests, scripts), il vaut `default`
+    tant que `select_profile` / `create_profile` n'ont pas été appelés.
 
     Singleton : thread-safe grâce au GIL Python pour ces opérations simples.
     """
@@ -214,16 +227,33 @@ class ConfigStore:
     def _init_state(self):
         """(Ré)initialise le registre avec un unique profil par défaut, vide."""
         self._profiles: dict[str, dict] = {DEFAULT_PROFILE: {"s3": None, "ovh": None}}
-        self._active: str = DEFAULT_PROFILE
+        _current_profile.set(None)
 
-    # ── Profil actif (compat. ascendante) ──────────────────
+    # ── Profil actif (porté par le contexte, SEC-25) ───────
     @property
     def active_profile(self) -> str:
-        """Nom du profil client actuellement actif."""
-        return self._active
+        """
+        Nom du profil actif **pour le contexte courant** (la session de
+        l'opérateur dans une requête). Un profil supprimé entre-temps retombe
+        sur le profil par défaut.
+        """
+        name = _current_profile.get()
+        return name if name in self._profiles else DEFAULT_PROFILE
+
+    def bind(self, name: Optional[str]) -> Token:
+        """
+        Fixe le profil actif du contexte courant sans le valider (une session
+        peut désigner un profil supprimé depuis : `active_profile` retombe
+        alors sur `default`). Retourne le jeton à passer à `unbind`.
+        """
+        return _current_profile.set(name)
+
+    def unbind(self, token: Token) -> None:
+        """Restaure le profil actif du contexte précédent."""
+        _current_profile.reset(token)
 
     def _current(self) -> dict:
-        return self._profiles[self._active]
+        return self._profiles[self.active_profile]
 
     @property
     def s3(self) -> Optional[S3Credentials]:
@@ -285,11 +315,12 @@ class ConfigStore:
         en premier, puis par ordre alphabétique.
         """
         summaries = []
+        active = self.active_profile
         for name, profile in self._profiles.items():
             s3, ovh = profile["s3"], profile["ovh"]
             summaries.append({
                 "name": name,
-                "active": name == self._active,
+                "active": name == active,
                 "s3_configured": s3 is not None,
                 "ovh_configured": ovh is not None,
                 "s3_bucket": s3.bucket_name if s3 else None,
@@ -307,7 +338,7 @@ class ConfigStore:
         normalized = self._normalize(name)
         self._profiles.setdefault(normalized, {"s3": None, "ovh": None})
         if activate:
-            self._active = normalized
+            _current_profile.set(normalized)
         return normalized
 
     def select_profile(self, name: str) -> str:
@@ -315,7 +346,7 @@ class ConfigStore:
         normalized = self._normalize(name)
         if normalized not in self._profiles:
             raise KeyError(normalized)
-        self._active = normalized
+        _current_profile.set(normalized)
         return normalized
 
     def delete_profile(self, name: str) -> None:
@@ -329,8 +360,8 @@ class ConfigStore:
         if normalized not in self._profiles:
             raise KeyError(normalized)
         del self._profiles[normalized]
-        if self._active == normalized:
-            self._active = DEFAULT_PROFILE
+        if _current_profile.get() == normalized:
+            _current_profile.set(None)
 
     def reset(self):
         """Réinitialise toute la configuration (tous les profils)."""

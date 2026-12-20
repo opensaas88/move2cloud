@@ -16,9 +16,11 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.auth_policy import NO_AUTH_MESSAGE, check_auth_configuration
+from app.config import config_store
 from app.config import settings as app_settings
 from app.logging_config import setup_logging
 from app.models.schemas import HealthResponse
+from app.profile_session import session_profile
 from app.routers import auth, conversion, s3, settings
 
 # ──────────────────────────────────────────────
@@ -121,7 +123,21 @@ async def auth_guard(request: Request, call_next):
     return JSONResponse(status_code=503, content={"detail": NO_AUTH_MESSAGE})
 
 
-# Cookies de session signés (utilisés par l'OAuth GitHub). Ajouté après le
+@app.middleware("http")
+async def bind_session_profile(request: Request, call_next):
+    """
+    SEC-25 : le profil client actif est celui de la session de l'opérateur,
+    pas un état global du processus. Il est attaché au contexte de la requête,
+    que lisent `config_store.s3` / `.ovh` et donc tous les services.
+    """
+    token = config_store.bind(session_profile(request))
+    try:
+        return await call_next(request)
+    finally:
+        config_store.unbind(token)
+
+
+# Cookies de session signés (OAuth GitHub, profil client actif — SEC-25). Ajouté après le
 # guard pour être plus externe dans la pile → `request.session` est disponible.
 app.add_middleware(
     SessionMiddleware,

@@ -436,8 +436,16 @@ automatiquement au changement de profil).
 - Le profil est **tracé sur chaque tâche** et apparaît dans le rapport de migration.
 - Le profil `default` est toujours présent et non supprimable.
 
-> Le cloisonnement repose sur un **profil actif** : basculer de profil oriente les
-> opérations suivantes vers les credentials du client concerné. Voir la roadmap
+> Le **profil actif est propre à chaque session** (cookie de session du
+> navigateur) : basculer de profil n'oriente que les opérations suivantes **de
+> cet opérateur** vers les credentials du client concerné ; les autres opérateurs
+> gardent le leur. Une session neuve démarre sur `default`.
+>
+> La liste des tâches, leur suivi (SSE) et les rapports sont **limités aux
+> profils que la session a créés ou sélectionnés** (plus `default`). Ce n'est
+> pas un contrôle d'accès : tout utilisateur authentifié peut encore
+> sélectionner n'importe quel profil. Un client HTTP sans cookie (jeton d'API)
+> travaille sur `default`. Voir la roadmap
 > ([IMPROVEMENTS.md](IMPROVEMENTS.md)) pour l'isolation stricte par tâche.
 
 ---
