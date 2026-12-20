@@ -3,7 +3,10 @@
 # ──────────────────────────────────────────────
 
 # Framework web asynchrone
-fastapi==0.115.6
+fastapi==0.132.1
+# Plancher de sécurité : CVE-2025-54121 et CVE-2025-62727 (starlette 1.x
+# exige prometheus-fastapi-instrumentator 8, montée majeure à planifier)
+starlette>=0.49.1,<1.0
 uvicorn[standard]==0.34.0
 
 # Validation des données & configuration
