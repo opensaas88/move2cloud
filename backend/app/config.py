@@ -54,8 +54,15 @@ class Settings(BaseSettings):
     task_retention_seconds: int = 24 * 3600
 
     # Jeton d'API : si défini (non vide), toutes les routes /api/* exigent
-    # un en-tête `X-API-Token` (ou `?token=`). Vide = authentification désactivée.
+    # un en-tête `X-API-Token` (ou `?token=`).
     api_token: str = ""
+
+    # SEC-07 : sans API_TOKEN ni OAuth GitHub, l'application refuse de démarrer.
+    # Ce drapeau, réservé au poste de développement, rétablit l'ancien mode
+    # ouvert (toutes les routes /api/* sans authentification) et le signale par
+    # un avertissement au démarrage. Ne JAMAIS l'activer sur une instance
+    # joignable : elle exposerait les buckets et projets OpenStack des clients.
+    allow_unauthenticated_dev: bool = False
 
     # ── Authentification GitHub (OAuth2 Authorization Code) ──
     # Renseigner client id + secret active la page de connexion GitHub et
@@ -64,7 +71,8 @@ class Settings(BaseSettings):
     github_client_secret: str = ""
     # URL de callback enregistrée sur l'app GitHub. Si vide, dérivée de la requête.
     github_redirect_uri: str = ""
-    # Liste blanche optionnelle de logins GitHub autorisés (CSV). Vide = tout compte.
+    # Liste blanche des logins GitHub autorisés (CSV). Obligatoire dès que
+    # l'OAuth est activé (SEC-07) : vide, aucun compte n'est accepté.
     github_allowed_logins: Annotated[list[str], NoDecode] = []
     # Clé de signature des cookies de session. À DÉFINIR en production.
     session_secret: str = "dev-only-change-me-please-32chars-min"

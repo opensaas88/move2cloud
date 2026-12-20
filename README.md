@@ -388,11 +388,23 @@ Variables associées (`backend/.env.example`) : `VERIFY_CONVERSION`,
 
 ---
 
-## Authentification GitHub (optionnelle)
+## Authentification (obligatoire)
+
+L'application **refuse de démarrer** si aucune authentification n'est
+configurée : il faut un jeton d'API (`API_TOKEN`), l'OAuth GitHub décrite
+ci-dessous, ou les deux. Le message d'erreur au démarrage rappelle les
+variables attendues. Quand l'OAuth est activée, la liste blanche
+`GITHUB_ALLOWED_LOGINS` est **obligatoire** : sans elle, le démarrage échoue
+aussi (sinon tout compte GitHub pourrait se connecter).
+
+Sur un poste de développement seulement, `ALLOW_UNAUTHENTICATED_DEV=1` rétablit
+le mode ouvert (toutes les routes `/api/*` sans authentification) et affiche un
+avertissement au démarrage. Ne jamais l'utiliser sur une instance joignable.
+
+### Connexion GitHub
 
 Une page de connexion **« Se connecter avec GitHub »** protège l'application
-lorsque l'OAuth est configuré. Tant que `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`
-ne sont pas renseignés, l'application reste ouverte (mode dev).
+lorsque l'OAuth est configurée.
 
 1. Créer une **OAuth App** sur <https://github.com/settings/developers>
    - *Authorization callback URL* : `https://<votre-domaine>/api/auth/github/callback`
@@ -402,7 +414,7 @@ ne sont pas renseignés, l'application reste ouverte (mode dev).
    GITHUB_CLIENT_ID=...
    GITHUB_CLIENT_SECRET=...
    SESSION_SECRET=<clé aléatoire ≥ 32 caractères>
-   # Optionnel : restreindre l'accès à certains comptes
+   # Obligatoire : comptes autorisés à se connecter
    GITHUB_ALLOWED_LOGINS=alice,bob
    ```
 

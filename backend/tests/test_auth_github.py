@@ -122,6 +122,8 @@ def _login_and_get_state(client):
 def test_callback_success_opens_session(client, monkeypatch):
     _enable_oauth()
     monkeypatch.setattr(auth_router.httpx, "AsyncClient", _FakeHttpClient)
+    # Liste blanche obligatoire depuis SEC-07.
+    monkeypatch.setattr(settings, "github_allowed_logins", ["octocat"])
     try:
         state = _login_and_get_state(client)
         res = client.get(
@@ -155,4 +157,21 @@ def test_callback_respects_allowlist(client, monkeypatch):
         assert res.status_code == 403
     finally:
         settings.github_allowed_logins = []
+        _disable_oauth()
+
+
+def test_callback_refuses_when_allowlist_empty(client, monkeypatch):
+    """SEC-07 : OAuth sans liste blanche ne doit plus accepter tout compte GitHub."""
+    _enable_oauth()
+    monkeypatch.setattr(auth_router.httpx, "AsyncClient", _FakeHttpClient)
+    monkeypatch.setattr(settings, "github_allowed_logins", [])
+    try:
+        state = _login_and_get_state(client)
+        res = client.get(
+            f"/api/auth/github/callback?code=ok&state={state}",
+            follow_redirects=False,
+        )
+        assert res.status_code == 403
+        assert client.get("/api/auth/me").status_code == 401
+    finally:
         _disable_oauth()

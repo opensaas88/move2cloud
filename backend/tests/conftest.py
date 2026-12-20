@@ -44,6 +44,18 @@ def dummy_full_config():
 
 
 @pytest.fixture(autouse=True)
+def allow_unauthenticated_dev(monkeypatch):
+    """
+    La suite exerce les routes sans authentification, comme un poste de dev :
+    depuis SEC-07 ce mode n'existe que sur drapeau explicite. Les tests du
+    refus (`test_health_and_auth.py`, `test_auth_startup.py`) le retirent.
+    """
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "allow_unauthenticated_dev", True)
+
+
+@pytest.fixture(autouse=True)
 def reset_config_store():
     """Garantit un store propre avant chaque test."""
     config_store.reset()
