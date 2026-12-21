@@ -34,6 +34,7 @@ from tenacity import (
 
 from app.config import config_store, settings
 from app.models.schemas import OVHCredentials
+from app.services import ssrf_guard
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +90,11 @@ def _get_openstack_connection(creds: OVHCredentials | None = None):
         conn = _openstack_conn_cache.get(signature)
         if conn is not None:
             return conn
+
+        if resolved.auth_url != OVHCredentials.model_fields["auth_url"].default:
+            # SEC-20 : l'auth_url reçoit le mot de passe OpenStack ; une adresse
+            # interne est refusée avant tout envoi (ValueError explicite).
+            ssrf_guard.verifier_url(resolved.auth_url)
 
         try:
             conn = openstack.connect(

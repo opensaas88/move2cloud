@@ -35,6 +35,7 @@ import requests
 
 from app.config import settings
 from app.models.schemas import TaskInfo, TaskStatus
+from app.services import ssrf_guard
 
 logger = logging.getLogger(__name__)
 
@@ -196,15 +197,14 @@ def _send_webhook(task: TaskInfo) -> bool:
     url = _webhook_url()
     if not url:
         return False
-    # Garde-fou anti-SSRF : n'émettre que vers des URLs http(s). Pour un
-    # durcissement en production, restreindre à une liste blanche de domaines.
+    # Garde-fou anti-SSRF : n'émettre que vers des URLs http(s).
     if not url.startswith(("http://", "https://")):
         logger.warning("URL de webhook ignorée (schéma non http/https)")
         return False
     kind = detect_webhook_kind(url)
     payload = build_webhook_payload(task, kind)
     try:
-        resp = requests.post(url, json=payload, timeout=settings.notify_timeout_seconds)
+        resp = _post_webhook(url=url, json=payload, timeout=settings.notify_timeout_seconds)
         if 200 <= resp.status_code < 300:
             logger.info(f"Notification webhook ({kind}) envoyée pour la tâche {task.task_id}")
             return True
@@ -213,9 +213,27 @@ def _send_webhook(task: TaskInfo) -> bool:
             f"pour la tâche {task.task_id}"
         )
         return False
+    except ssrf_guard.DestinationInterdite as exc:
+        logger.warning(f"Notification webhook non envoyée : {exc}")
+        return False
     except requests.RequestException as exc:
         logger.warning(f"Échec d'envoi de la notification webhook : {exc}")
         return False
+
+
+def _post_webhook(url: str, json: dict, timeout: float):
+    """POST JSON par la session gardée (SEC-20).
+
+    La session résout le nom, refuse toute adresse interne et se connecte à
+    l'adresse vérifiée. Aucune redirection n'est suivie : un 3xx compte comme
+    un échec, et l'opérateur doit donner l'URL finale.
+
+    Raises:
+        ssrf_guard.DestinationInterdite: destination interne non autorisée.
+        requests.RequestException: erreur réseau.
+    """
+    with ssrf_guard.session_gardee() as session:
+        return session.post(url, json=json, timeout=timeout, allow_redirects=False)
 
 
 def _build_email(task: TaskInfo, recipients: list[str]) -> EmailMessage:

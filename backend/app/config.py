@@ -88,6 +88,13 @@ class Settings(BaseSettings):
     notify_on: str = "all"
     # Délai max (s) d'un appel de notification (webhook ou SMTP).
     notify_timeout_seconds: int = 10
+    # ── Garde SSRF (SEC-20) ──
+    # Le webhook, l'auth_url Keystone et l'endpoint S3 saisis par l'utilisateur
+    # ne joignent jamais une adresse privée, de boucle locale, lien-local
+    # (169.254.169.254), multicast ou réservée. Exceptions légitimes : noms
+    # exacts, suffixes « *.exemple.fr », adresses ou réseaux CIDR, séparés par
+    # des virgules. Ex. : SSRF_ALLOWLIST=keystone.interne,10.20.0.0/16
+    ssrf_allowlist: str = ""
     # ── E-mail (SMTP) optionnel ──
     # Liste CSV de destinataires. Vide = e-mail désactivé.
     notify_email_to: Annotated[list[str], NoDecode] = []

@@ -12,6 +12,8 @@ from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.services import ssrf_guard
+
 
 def _utc_now_iso() -> str:
     """Horodatage ISO 8601 en UTC (pour created_at / updated_at)."""
@@ -224,6 +226,13 @@ class S3Credentials(BaseModel):
         description="Endpoint S3 OVHcloud"
     )
 
+    @field_validator("endpoint_url")
+    @classmethod
+    def _validate_endpoint_url(cls, value: str) -> str:
+        """SEC-20 : http(s) seulement, ni IP interne ni localhost (revérifié à l'usage)."""
+        candidate = (value or "").strip()
+        return ssrf_guard.valider_url(candidate) if candidate else candidate
+
 
 class OVHCredentials(BaseModel):
     """Identifiants OpenStack pour OVHcloud Public Cloud."""
@@ -236,6 +245,12 @@ class OVHCredentials(BaseModel):
     password: str = Field(..., description="Mot de passe OpenStack")
     region: str = Field(default="GRA11", description="Région OVH (ex: GRA11, SBG5)")
     user_domain_name: str = Field(default="Default", description="Domaine utilisateur")
+
+    @field_validator("auth_url")
+    @classmethod
+    def _validate_auth_url(cls, value: str) -> str:
+        """SEC-20 : l'auth_url reçoit le mot de passe OpenStack ; ni IP interne ni localhost."""
+        return ssrf_guard.valider_url(value)
 
 
 class AppConfig(BaseModel):
@@ -291,11 +306,14 @@ class NotificationConfig(BaseModel):
     @field_validator("webhook_url")
     @classmethod
     def _validate_webhook_url(cls, value: str) -> str:
-        """Restreint le webhook aux schémas http(s) (garde-fou anti-SSRF)."""
+        """Restreint le webhook à http(s), sans IP interne ni localhost (SEC-20).
+
+        Un nom d'hôte est revérifié après résolution à chaque envoi.
+        """
         candidate = (value or "").strip()
         if candidate and not candidate.startswith(("http://", "https://")):
             raise ValueError("L'URL du webhook doit commencer par http:// ou https://")
-        return candidate
+        return ssrf_guard.valider_url(candidate) if candidate else candidate
 
 
 class NotificationStatus(BaseModel):

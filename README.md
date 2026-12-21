@@ -466,6 +466,17 @@ SMTP_USER=...
 SMTP_PASSWORD=...
 ```
 
+**Destinations internes refusées (SEC-20).** Le webhook, l'`auth_url` Keystone
+et l'`endpoint_url` S3 sont des URL saisies par l'utilisateur et appelées par le
+serveur : elles n'acceptent que `http`/`https` et ne joignent jamais une adresse
+privée, de boucle locale, lien-local (dont `169.254.169.254`), multicast ou
+réservée, ni à la saisie (réponse 422), ni à l'usage (après résolution DNS). Le
+webhook se connecte à l'adresse vérifiée et ne suit aucune redirection : donner
+l'URL finale. Les endpoints OVHcloud par défaut ne sont pas concernés. Pour un
+webhook, un Keystone ou un S3 interne légitime, les déclarer dans
+`SSRF_ALLOWLIST` (noms exacts, suffixes `*.exemple.fr`, adresses ou réseaux CIDR,
+séparés par des virgules), par exemple `SSRF_ALLOWLIST=keystone.interne,10.20.0.0/16`.
+
 ---
 
 ## Tests & qualité
