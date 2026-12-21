@@ -37,5 +37,19 @@ RUN echo 'server { \
     } \
 }' > /etc/nginx/conf.d/default.conf
 
+# SEC-22 : nginx ne tourne plus en root, mais sous le compte « nginx » (uid
+# 101) de l'image. Il garde le port 80 grâce à la capacité
+# CAP_NET_BIND_SERVICE posée sur le binaire. Il écrit seulement ses fichiers
+# temporaires (/var/cache/nginx : corps de requête et réponses /api
+# tamponnés) et son PID, déplacé dans /tmp ; la directive « user » de
+# nginx.conf, sans effet hors root, est retirée. Les journaux vont sur
+# stdout/stderr (liens de l'image).
+RUN apk add --no-cache --virtual .setcap libcap \
+ && setcap cap_net_bind_service=+ep /usr/sbin/nginx \
+ && apk del .setcap \
+ && sed -i -e '/^user /d' -e 's#^pid .*#pid /tmp/nginx.pid;#' /etc/nginx/nginx.conf \
+ && chown -R 101:101 /var/cache/nginx
+USER 101:101
+
 EXPOSE 80
 CMD ["nginx", "-g", "daemon off;"]
