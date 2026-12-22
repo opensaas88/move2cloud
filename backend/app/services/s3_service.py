@@ -28,6 +28,7 @@ from tenacity import (
 
 from app.config import MULTIPART_CHUNK_SIZE, PRESIGNED_URL_EXPIRY, config_store, settings
 from app.models.schemas import SUPPORTED_DISK_EXTENSIONS, S3Credentials
+from app.services import ssrf_guard
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +117,10 @@ def _get_s3_client(creds: S3Credentials | None = None):
             return client
 
         endpoint_url = _get_endpoint_url(resolved)
+        if endpoint_url not in OVH_S3_ENDPOINTS.values():
+            # SEC-20 : endpoint saisi par l'utilisateur ; résolu et refusé s'il
+            # vise une adresse interne (DestinationInterdite est une ValueError).
+            ssrf_guard.verifier_url(endpoint_url)
         logger.info(f"Connexion S3 OVHcloud : {endpoint_url}")
         client = boto3.client(
             "s3",

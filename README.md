@@ -610,52 +610,28 @@ automatiquement au changement de profil).
 ### Structure du projet
 
 ```
-cloud-migration-app-vmware-openstack/
-├── backend/
-│   ├── app/
-│   │   ├── main.py              # Point d'entrée FastAPI (CORS, routers, health)
-│   │   ├── config.py            # Configuration & stockage credentials (mémoire)
-│   │   ├── models/
-│   │   │   └── schemas.py       # Modèles Pydantic (validation)
-│   │   ├── routers/
-│   │   │   ├── auth.py          # Authentification GitHub OAuth2
-│   │   │   ├── settings.py      # Config, tests connexion, profils, notifications
-│   │   │   ├── s3.py            # Endpoints upload S3 (presigned / multipart)
-│   │   │   └── conversion.py    # Endpoints conversion, rapport & flavors
-│   │   └── services/
-│   │       ├── s3_service.py    # Logique S3 (presigned URLs, multipart, CORS)
-│   │       ├── glance_service.py # Import OpenStack Glance + flavors Nova
-│   │       ├── conversion_service.py # Pipeline VMDK/QCOW2 → QCOW2 → Glance (+ SHA-256)
-│   │       ├── disk_inspection.py # Contrôles de compatibilité (en-têtes, qemu-img, MBR/GPT)
-│   │       ├── archive_extraction.py # Extraction OVA (OVF/manifeste) et vzdump (lecteur VMA)
-│   │       ├── guest_preparation.py # Préparation de l'invité par virt-v2v (pilotes VirtIO)
-│   │       ├── image_catalog.py # Explorateur de buckets (classification VMware / Proxmox)
-│   │       ├── report_service.py # Rapport de migration HTML (souveraineté)
-│   │       └── notification_service.py # Notifications webhook / e-mail
-│   ├── tests/                   # pytest (services + routers, TestClient)
-│   ├── requirements.txt
-│   └── Dockerfile
-├── frontend/
-│   ├── src/
-│   │   ├── App.jsx              # Composant racine (stepper + workflow)
-│   │   ├── index.css            # Design system (thème clair, utilitaires)
-│   │   ├── components/
-│   │   │   ├── Login.jsx            # Page de connexion GitHub
-│   │   │   ├── SovereigntyBanner.jsx # Bandeau souveraineté des données
-│   │   │   ├── ProfileSelector.jsx  # Sélecteur de profil client (multi-tenant)
-│   │   │   ├── Notifications.jsx     # Configuration des notifications
-│   │   │   ├── Settings.jsx     # Formulaire credentials
-│   │   │   ├── Upload.jsx       # Upload .vmdk / .qcow2 (drag & drop)
-│   │   │   ├── BucketBrowser.jsx # Explorateur de buckets (VMware / Proxmox)
-│   │   │   └── TaskMonitor.jsx  # Suivi des conversions (SSE, lot, rapport)
-│   │   ├── utils/               # cost.js, format.js, disk.js, sovereignty.js (+ tests)
-│   │   └── api/
-│   │       └── client.js        # Client API axios
-│   ├── package.json · tailwind.config.js · vite.config.js
-│   └── Dockerfile               # Build multi-stage (Node → Nginx)
-├── docker-compose.yml
-├── IMPROVEMENTS.md              # Roadmap des améliorations & optimisations
-└── README.md
+
+**Destinations internes refusées (SEC-20).** Le webhook, l'`auth_url` Keystone
+et l'`endpoint_url` S3 sont des URL saisies par l'utilisateur et appelées par le
+serveur : elles n'acceptent que `http`/`https` et ne joignent jamais une adresse
+privée, de boucle locale, lien-local (dont `169.254.169.254`), multicast ou
+réservée, ni à la saisie (réponse 422), ni à l'usage (après résolution DNS). Le
+webhook se connecte à l'adresse vérifiée et ne suit aucune redirection : donner
+l'URL finale. Les endpoints OVHcloud par défaut ne sont pas concernés. Pour un
+webhook, un Keystone ou un S3 interne légitime, les déclarer dans
+`SSRF_ALLOWLIST` (noms exacts, suffixes `*.exemple.fr`, adresses ou réseaux CIDR,
+séparés par des virgules), par exemple `SSRF_ALLOWLIST=keystone.interne,10.20.0.0/16`.
+
+---
+
+## Tests & qualité
+
+```bash
+# Backend : lint + tests
+cd backend && ruff check app tests && pytest -q
+
+# Frontend : tests + build
+cd frontend && npm test && npm run build
 ```
 
 ### Améliorations & optimisations

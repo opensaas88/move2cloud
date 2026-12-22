@@ -77,7 +77,7 @@ def test_notify_sends_webhook(monkeypatch):
         captured["json"] = json
         return _Resp()
 
-    monkeypatch.setattr(ns.requests, "post", fake_post)
+    monkeypatch.setattr(ns, "_post_webhook", fake_post)
     ns.set_runtime_config(webhook_url="https://hooks.slack.com/services/X", notify_on="all")
 
     result = ns.notify_task_finished(_task())
@@ -86,7 +86,7 @@ def test_notify_sends_webhook(monkeypatch):
 
 
 def test_notify_skipped_by_filter(monkeypatch):
-    monkeypatch.setattr(ns.requests, "post", lambda **k: pytest.fail("ne doit pas appeler"))
+    monkeypatch.setattr(ns, "_post_webhook", lambda **k: pytest.fail("ne doit pas appeler"))
     ns.set_runtime_config(webhook_url="https://example.com/h", notify_on="failure")
     result = ns.notify_task_finished(_task(status=TaskStatus.COMPLETED))
     assert result["skipped"] is True
@@ -99,7 +99,7 @@ def test_notify_never_raises_on_network_error(monkeypatch):
     def boom(*a, **k):
         raise real_requests.RequestException("réseau coupé")
 
-    monkeypatch.setattr(ns.requests, "post", boom)
+    monkeypatch.setattr(ns, "_post_webhook", boom)
     ns.set_runtime_config(webhook_url="https://example.com/h", notify_on="all")
     # Ne doit pas lever
     result = ns.notify_task_finished(_task())
@@ -118,7 +118,7 @@ def test_notifications_endpoints(client, monkeypatch):
     class _Resp:
         status_code = 200
 
-    monkeypatch.setattr(ns.requests, "post", lambda url, json, timeout: _Resp())
+    monkeypatch.setattr(ns, "_post_webhook", lambda url, json, timeout: _Resp())
 
     res = client.post("/api/settings/notifications", json={
         "webhook_url": "https://hooks.slack.com/services/X",
@@ -157,7 +157,7 @@ def test_non_http_webhook_rejected_by_schema(client):
 
 def test_send_webhook_refuses_non_http_scheme(monkeypatch):
     # Défense en profondeur : une URL non http(s) (ex. via env) n'est pas appelée
-    monkeypatch.setattr(ns.requests, "post", lambda **k: pytest.fail("ne doit pas appeler"))
+    monkeypatch.setattr(ns, "_post_webhook", lambda **k: pytest.fail("ne doit pas appeler"))
     ns.set_runtime_config(webhook_url="ftp://example.com/x", notify_on="all")
     result = ns.notify_task_finished(_task())
     assert result["webhook"] is False
