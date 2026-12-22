@@ -15,9 +15,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
+from app.auth_policy import NO_AUTH_MESSAGE, check_auth_configuration
+from app.config import config_store
 from app.config import settings as app_settings
 from app.logging_config import setup_logging
 from app.models.schemas import HealthResponse
+from app.profile_session import session_profile
 from app.routers import auth, conversion, s3, settings
 
 # ──────────────────────────────────────────────
@@ -37,6 +40,10 @@ async def lifespan(app: FastAPI):
     logger.info("  Cloud Migration Tool — Démarrage")
     logger.info("  VMDK / QCOW2 → QCOW2 → OVHcloud Glance")
     logger.info("═" * 60)
+    # SEC-07 : refuser de démarrer sans authentification (lève et arrête
+    # uvicorn avec un message qui dit quoi configurer).
+    for warning in check_auth_configuration(app_settings):
+        logger.warning(warning)
     yield
     logger.info("Cloud Migration Tool — Arrêt")
 
@@ -72,7 +79,7 @@ app.add_middleware(
 #  Authentification (jeton d'API et/ou session GitHub)
 # ──────────────────────────────────────────────
 # Les routes /api/auth/* (login, callback, me, config) restent toujours
-# accessibles ; les autres /api/* sont protégées si une auth est configurée.
+# accessibles ; les autres /api/* exigent une authentification (SEC-07).
 _PUBLIC_API_PREFIX = "/api/auth/"
 
 
@@ -108,11 +115,29 @@ async def auth_guard(request: Request, call_next):
             content={"detail": "Authentification requise."},
         )
 
-    # 4) Aucune auth configurée → ouvert (dev)
-    return await call_next(request)
+    # 4) Aucune auth configurée : ouvert seulement sur drapeau explicite de dev.
+    # Le démarrage refuse déjà ce cas (lifespan) ; ce 503 couvre un serveur
+    # lancé sans lifespan (`--lifespan off`) ou des tests qui le contournent.
+    if app_settings.allow_unauthenticated_dev:
+        return await call_next(request)
+    return JSONResponse(status_code=503, content={"detail": NO_AUTH_MESSAGE})
 
 
-# Cookies de session signés (utilisés par l'OAuth GitHub). Ajouté après le
+@app.middleware("http")
+async def bind_session_profile(request: Request, call_next):
+    """
+    SEC-25 : le profil client actif est celui de la session de l'opérateur,
+    pas un état global du processus. Il est attaché au contexte de la requête,
+    que lisent `config_store.s3` / `.ovh` et donc tous les services.
+    """
+    token = config_store.bind(session_profile(request))
+    try:
+        return await call_next(request)
+    finally:
+        config_store.unbind(token)
+
+
+# Cookies de session signés (OAuth GitHub, profil client actif — SEC-25). Ajouté après le
 # guard pour être plus externe dans la pile → `request.session` est disponible.
 app.add_middleware(
     SessionMiddleware,

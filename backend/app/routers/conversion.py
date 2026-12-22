@@ -7,10 +7,10 @@ sans bloquer l'API (pas de timeout HTTP).
 import asyncio
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
 
-from app.config import config_store
+from app.config import DEFAULT_PROFILE, config_store
 from app.models.schemas import (
     ConversionRequest,
     FlavorInfo,
@@ -18,6 +18,7 @@ from app.models.schemas import (
     PreflightRequest,
     TaskInfo,
 )
+from app.profile_session import visible_profiles
 from app.services import (
     conversion_service,
     glance_service,
@@ -34,6 +35,17 @@ router = APIRouter(prefix="/api/conversion", tags=["Conversion"])
 # conserve qu'une référence faible : sans cela, une tâche encore en attente
 # (sémaphore) peut être ramassée par le GC et annulée silencieusement.
 _background_tasks: set = set()
+
+
+def _visible_task(task_id: str, request: Request) -> TaskInfo:
+    """
+    Retourne la tâche si elle appartient à un profil que la session a
+    sélectionné (SEC-25), sinon 404 — sans révéler qu'elle existe ailleurs.
+    """
+    task = conversion_service.get_task(task_id)
+    if task is None or (task.profile or DEFAULT_PROFILE) not in visible_profiles(request):
+        raise HTTPException(status_code=404, detail=f"Tâche '{task_id}' introuvable.")
+    return task
 
 
 @router.post(
@@ -161,19 +173,13 @@ async def preflight(request: PreflightRequest):
     response_model=TaskInfo,
     summary="Obtenir le statut d'une tâche",
 )
-async def get_task_status(task_id: str):
+async def get_task_status(task_id: str, request: Request):
     """
     Retourne l'état actuel d'une tâche de conversion.
     Le frontend appelle ce endpoint toutes les 2-3 secondes (polling)
     pour mettre à jour la barre de progression.
     """
-    task = conversion_service.get_task(task_id)
-    if task is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Tâche '{task_id}' introuvable."
-        )
-    return task
+    return _visible_task(task_id, request)
 
 
 @router.get(
@@ -181,14 +187,12 @@ async def get_task_status(task_id: str):
     response_class=HTMLResponse,
     summary="Rapport de migration (HTML imprimable / PDF)",
 )
-async def task_report(task_id: str, download: bool = False):
+async def task_report(task_id: str, request: Request, download: bool = False):
     """
     Génère un rapport de migration HTML autonome (imprimable en PDF par le
     navigateur) — livrable client/audit rappelant la résidence des données.
     """
-    task = conversion_service.get_task(task_id)
-    if task is None:
-        raise HTTPException(status_code=404, detail=f"Tâche '{task_id}' introuvable.")
+    task = _visible_task(task_id, request)
 
     html = report_service.render_html(task)
     headers = {}
@@ -202,14 +206,13 @@ async def task_report(task_id: str, download: bool = False):
     "/tasks/{task_id}/events",
     summary="Flux temps réel de l'état d'une tâche (Server-Sent Events)",
 )
-async def task_events(task_id: str):
+async def task_events(task_id: str, request: Request):
     """
     Flux SSE poussant l'avancement d'une tâche au frontend, sans polling.
     Le client se connecte via `EventSource` et reçoit un événement à chaque
     changement d'état, jusqu'à la fin (completed/failed).
     """
-    if conversion_service.get_task(task_id) is None:
-        raise HTTPException(status_code=404, detail=f"Tâche '{task_id}' introuvable.")
+    _visible_task(task_id, request)
 
     return StreamingResponse(
         conversion_service.task_event_stream(task_id),
@@ -227,9 +230,13 @@ async def task_events(task_id: str):
     response_model=list[TaskInfo],
     summary="Lister toutes les tâches",
 )
-async def list_tasks():
-    """Retourne la liste de toutes les tâches de conversion."""
-    return conversion_service.get_all_tasks()
+async def list_tasks(request: Request):
+    """
+    Retourne les tâches des profils que la session a sélectionnés (SEC-25) :
+    un opérateur ne voit pas les migrations des autres clients.
+    """
+    visible = visible_profiles(request)
+    return [t for t in conversion_service.get_all_tasks() if (t.profile or DEFAULT_PROFILE) in visible]
 
 
 @router.get(

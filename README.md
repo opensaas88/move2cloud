@@ -523,9 +523,71 @@ le pipeline.
 | `GET`  | `/api/conversion/tasks` | Lister toutes les tâches |
 | `GET`  | `/api/conversion/flavors` | Lister les flavors OVHcloud (Nova) |
 
-### Interface (look & feel)
+---
 
-L'UI adopte un **design clair et épuré** de type tableau de bord :
+## Authentification (obligatoire)
+
+L'application **refuse de démarrer** si aucune authentification n'est
+configurée : il faut un jeton d'API (`API_TOKEN`), l'OAuth GitHub décrite
+ci-dessous, ou les deux. Le message d'erreur au démarrage rappelle les
+variables attendues. Quand l'OAuth est activée, la liste blanche
+`GITHUB_ALLOWED_LOGINS` est **obligatoire** : sans elle, le démarrage échoue
+aussi (sinon tout compte GitHub pourrait se connecter).
+
+Sur un poste de développement seulement, `ALLOW_UNAUTHENTICATED_DEV=1` rétablit
+le mode ouvert (toutes les routes `/api/*` sans authentification) et affiche un
+avertissement au démarrage. Ne jamais l'utiliser sur une instance joignable.
+
+### Connexion GitHub
+
+Une page de connexion **« Se connecter avec GitHub »** protège l'application
+lorsque l'OAuth est configurée.
+
+1. Créer une **OAuth App** sur <https://github.com/settings/developers>
+   - *Authorization callback URL* : `https://<votre-domaine>/api/auth/github/callback`
+2. Renseigner les variables (cf. `backend/.env.example`) :
+
+   ```env
+   GITHUB_CLIENT_ID=...
+   GITHUB_CLIENT_SECRET=...
+   SESSION_SECRET=<clé aléatoire ≥ 32 caractères>
+   # Obligatoire : comptes autorisés à se connecter
+   GITHUB_ALLOWED_LOGINS=alice,bob
+   ```
+
+Une fois activé, toutes les routes `/api/*` (hors `/api/auth/*`) exigent une
+session GitHub valide. Le **jeton d'API** (`API_TOKEN` → en-tête `X-API-Token`)
+reste accepté en parallèle pour les accès programmatiques.
+
+---
+
+## Profils clients (multi-tenant MSP)
+
+Un prestataire (MSP) gérant plusieurs clients peut **cloisonner les credentials
+par client** au lieu d'un jeu global partagé. Chaque **profil** possède son propre
+couple Object Storage + OpenStack ; le **profil actif** alimente de façon
+transparente les services S3/Glance (les caches de connexion s'invalident
+automatiquement au changement de profil).
+
+- Sélecteur de profil en tête de l'étape « Configuration » : créer, basculer, supprimer.
+- Le profil est **tracé sur chaque tâche** et apparaît dans le rapport de migration.
+- Le profil `default` est toujours présent et non supprimable.
+
+> Le **profil actif est propre à chaque session** (cookie de session du
+> navigateur) : basculer de profil n'oriente que les opérations suivantes **de
+> cet opérateur** vers les credentials du client concerné ; les autres opérateurs
+> gardent le leur. Une session neuve démarre sur `default`.
+>
+> La liste des tâches, leur suivi (SSE) et les rapports sont **limités aux
+> profils que la session a créés ou sélectionnés** (plus `default`). Ce n'est
+> pas un contrôle d'accès : tout utilisateur authentifié peut encore
+> sélectionner n'importe quel profil. Un client HTTP sans cookie (jeton d'API)
+> travaille sur `default`. Voir la roadmap
+> ([IMPROVEMENTS.md](IMPROVEMENTS.md)) pour l'isolation stricte par tâche.
+
+---
+
+## Intégrité & rapport de migration
 
 - Thème clair (fond gris léger avec dégradés radiaux doux), cartes blanches à coins arrondis et ombres légères.
 - **Stepper horizontal numéroté** guidant les 3 étapes du workflow, avec progression animée et coche de validation.

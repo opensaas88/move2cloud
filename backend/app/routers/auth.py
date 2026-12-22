@@ -129,9 +129,11 @@ async def github_callback(request: Request, code: str = "", state: str = ""):
         gh_user = user_res.json()
 
     login = gh_user.get("login", "")
-    # Liste blanche optionnelle de logins autorisés
+    # Liste blanche obligatoire (SEC-07) : vide, aucun compte n'est accepté.
+    # Le démarrage refuse déjà une OAuth sans liste ; ceci ferme la porte si
+    # la liste est vidée à chaud.
     allowed = settings.github_allowed_logins
-    if allowed and login not in allowed:
+    if login not in allowed:
         logger.warning(f"Connexion GitHub refusée pour '{login}' (hors liste blanche).")
         raise HTTPException(status_code=403, detail=f"Compte '{login}' non autorisé.")
 

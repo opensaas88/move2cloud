@@ -5,7 +5,7 @@ Permet de sauvegarder et tester les connexions S3 et OVH.
 
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
 from app.config import config_store
 from app.models.schemas import (
@@ -19,6 +19,7 @@ from app.models.schemas import (
     TaskInfo,
     TaskStatus,
 )
+from app.profile_session import remember_profile
 from app.services import glance_service, notification_service, s3_service
 
 logger = logging.getLogger(__name__)
@@ -82,25 +83,30 @@ async def list_profiles():
 
 
 @router.post("/profiles", summary="Créer (et activer) un profil client")
-async def create_profile(req: ProfileRequest):
-    """Crée un profil client vide et l'active. Idempotent si déjà présent."""
+async def create_profile(req: ProfileRequest, request: Request):
+    """Crée un profil client vide et l'active pour cette session. Idempotent."""
     try:
         name = config_store.create_profile(req.name)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    remember_profile(request, name)
     logger.info(f"Profil client créé/activé : {name}")
     return {"message": "Profil créé", "active_profile": name}
 
 
 @router.post("/profiles/select", summary="Activer un profil client existant")
-async def select_profile(req: ProfileRequest):
-    """Bascule le profil actif. Les services S3/Glance utilisent ses credentials."""
+async def select_profile(req: ProfileRequest, request: Request):
+    """
+    Bascule le profil actif **de cette session** (SEC-25) : les autres
+    opérateurs gardent le leur. Les services S3/Glance utilisent ses credentials.
+    """
     try:
         name = config_store.select_profile(req.name)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except KeyError:
         raise HTTPException(status_code=404, detail=f"Profil '{req.name}' introuvable.")
+    remember_profile(request, name)
     logger.info(f"Profil client actif : {name}")
     return {"message": "Profil activé", "active_profile": name}
 
