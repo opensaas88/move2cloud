@@ -2,9 +2,249 @@
 
 > **POC** pour migrer des images disque VMware (`.vmdk`, archives `.ova`) ou Proxmox / KVM (`.qcow2`, sauvegardes `vzdump`) vers OVHcloud Public Cloud via Object Storage (S3-compatible), contrôles de compatibilité, conversion QCOW2, et import automatique dans Glance.
 
----
+## Prérequis
 
-## Fonctionnalités clés
+- **Docker** et **Docker Compose** installés (chemin recommandé).
+- Sans Docker : **Python 3.12** (`backend/Dockerfile`, `python:3.12-slim` ; CI `.github/workflows/ci.yml:20`)
+  et **Node 20** (service `frontend` de `docker-compose.yml:40` ; CI `.github/workflows/ci.yml:47`),
+  avec pip et npm.
+- Côté backend hors Docker : `qemu-utils` ≥ 6 (`qemu-img`), `lzop` (sauvegardes `.vma.lzo`) et
+  `prlimit` (util-linux) pour borner l'inspection des fichiers ; pour la préparation des invités,
+  `virt-v2v` et `libguestfs-tools` (voir « Préparation de l'invité »).
+- Un **conteneur OVH Object Storage** (S3-compatible) avec ses identifiants (Access Key / Secret Key).
+- Un **projet OVHcloud Public Cloud** avec un utilisateur OpenStack.
+- Facultatif : une **OAuth App GitHub** pour la page de connexion.
+- Les images à migrer : `.vmdk` (monolithicSparse ou streamOptimized, fichier unique), `.qcow2`
+  (autonome), archive `.ova` ou sauvegarde Proxmox `vzdump` (`.vma[.zst|.gz|.lzo]`).
+
+## Installation
+
+1. Cloner le dépôt et entrer dans le dossier :
+
+   ```bash
+   git clone https://github.com/opensaas88/cloud-migration-app-vmware-openstack.git
+   cd cloud-migration-app-vmware-openstack
+   ```
+
+2. Créer la configuration du backend (voir « Configuration ») :
+
+   ```bash
+   cp backend/.env.example backend/.env
+   ```
+
+3. Facultatif, pour préparer des VM Windows avec virt-v2v : récupérer les pilotes VirtIO et
+   `rhsrvany.exe` dans `./v2v-tools/` (monté par `docker-compose.yml:27-28`). Le script exige
+   `curl` et `bsdtar`.
+
+   ```bash
+   ./scripts/fetch-v2v-tools.sh
+   ```
+
+4. Sans Docker uniquement, installer les dépendances :
+
+   ```bash
+   cd backend && python -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt && cd ..
+   cd frontend && npm ci && cd ..
+   ```
+
+## Configuration et variables d'environnement
+
+Le backend lit ses réglages dans l'environnement ou dans le fichier `.env` du répertoire de
+lancement (`backend/app/config.py:33-35`). Modèle commenté : `backend/.env.example`. Toutes les
+variables ont une valeur par défaut. Les identifiants **Object Storage et OpenStack** ne passent
+pas par l'environnement : ils se saisissent dans l'interface (étape « Configuration »), par profil
+client, et ne sont gardés **qu'en mémoire** (`backend/app/config.py:186-209`) — un redémarrage
+les efface.
+
+> **Avec Docker Compose, `backend/.env` est copié dans l'image au build.** `docker-compose.yml`
+> ne déclare pas d'`env_file` et ne passe que `TEMP_DIR` (`docker-compose.yml:18-20`) ;
+> `backend/Dockerfile` copie tout le dossier (`COPY . .`) et il n'y a pas de
+> `backend/.dockerignore`. Toute modification de `backend/.env` demande
+> `docker compose up --build`, et l'image contient les secrets qui y figurent.
+
+### Accès et authentification
+
+| Variable | Obligatoire | Valeur par défaut | Rôle | Lue dans |
+|---|---|---|---|---|
+| `API_TOKEN` | voir mise en garde | vide (désactivé) | Jeton exigé dans l'en-tête `X-API-Token` sur `/api/*` | `backend/app/config.py:58` |
+| `GITHUB_CLIENT_ID` | voir mise en garde | vide | Avec le secret, active la page de connexion GitHub | `backend/app/config.py:63` |
+| `GITHUB_CLIENT_SECRET` | voir mise en garde | vide | **Secret** de l'OAuth App GitHub | `backend/app/config.py:64` |
+| `GITHUB_REDIRECT_URI` | non | dérivée de la requête | URL de callback forcée | `backend/app/config.py:66` |
+| `GITHUB_ALLOWED_LOGINS` | **oui si OAuth actif** | vide = **tout compte GitHub** | Logins GitHub autorisés (CSV) | `backend/app/config.py:68` |
+| `SESSION_SECRET` | **oui si OAuth actif** | valeur de développement connue | **Secret** de signature des cookies de session (≥ 32 caractères) | `backend/app/config.py:70` |
+| `FRONTEND_URL` | non | `/` | Redirection après connexion | `backend/app/config.py:72` |
+| `CORS_ORIGINS` | en production | origines `localhost`, `127.0.0.1` et `frontend`, ports 3000 et 5173 | Origines autorisées (backend et bucket), CSV | `backend/app/config.py:142` |
+
+> **Mise en garde — authentification ouverte par défaut.** Si ni `API_TOKEN` ni le couple
+> `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` ne sont définis, toutes les routes `/api/*`
+> répondent sans authentification (`backend/app/main.py:111-112`) : lecture des buckets,
+> URL pré-signées d'écriture, import dans le projet OpenStack. **Ne jamais exposer une instance
+> sans l'une de ces deux méthodes.**
+
+> **Mise en garde — liste blanche vide = tout compte GitHub.** Avec l'OAuth actif et
+> `GITHUB_ALLOWED_LOGINS` vide, n'importe quel compte GitHub se connecte
+> (`backend/app/routers/auth.py:133-136`). Toujours renseigner cette liste.
+
+> **Mise en garde — `SESSION_SECRET`.** La valeur par défaut est publique (dans le code,
+> `backend/app/config.py:70`, et dans `backend/.env.example`) : avec elle, un cookie de session
+> se forge. Générer une valeur aléatoire propre à chaque instance. Le cookie est émis sans
+> l'attribut `Secure` (`backend/app/main.py:122`) : servir l'application en HTTPS.
+
+> **Mise en garde — `?token=`.** Le jeton d'API est aussi accepté en paramètre d'URL
+> (`backend/app/main.py:96`), où il finit dans les journaux d'accès. Préférer l'en-tête
+> `X-API-Token`.
+
+### Conversion, stockage et préparation des invités
+
+| Variable | Obligatoire | Valeur par défaut | Rôle | Lue dans |
+|---|---|---|---|---|
+| `TEMP_DIR` | non | `/tmp/cloud-migration` | Répertoire de travail (≈ 2× la taille du disque) | `backend/app/config.py:38` |
+| `MULTIPART_CHUNK_SIZE` | non | 100 Mio | Taille d'une partie d'upload multipart | `backend/app/config.py:45` |
+| `PRESIGNED_URL_EXPIRY` | non | 86400 s | Validité des URL pré-signées | `backend/app/config.py:48` |
+| `MAX_CONCURRENT_CONVERSIONS` | non | `2` | Conversions en parallèle | `backend/app/config.py:51` |
+| `TASK_RETENTION_SECONDS` | non | 86400 s | Rétention des tâches terminées | `backend/app/config.py:54` |
+| `MAX_UPLOAD_SIZE_GB` | non | `500` | Taille maximale d'un upload | `backend/app/config.py:75` |
+| `COMPUTE_CHECKSUMS` | non | `true` | Empreintes SHA-256 source et QCOW2 | `backend/app/config.py:80` |
+| `QEMU_COMPRESS` | non | `true` | Compression zlib du QCOW2 | `backend/app/config.py:106` |
+| `QEMU_COROUTINES` | non | `8` | Parallélisme de `qemu-img convert` (`-m`) | `backend/app/config.py:108` |
+| `QEMU_OUT_OF_ORDER` | non | `true` | Écritures dans le désordre (`-W`) | `backend/app/config.py:110` |
+| `VERIFY_CONVERSION` | non | `true` | `qemu-img compare` source ↔ QCOW2 | `backend/app/config.py:115` |
+| `QEMU_INSPECT_CPU_SECONDS` | non | `30` | Borne CPU de `qemu-img info/check` | `backend/app/config.py:118` |
+| `QEMU_INSPECT_MEMORY_MB` | non | `1024` | Borne mémoire de `qemu-img info/check` | `backend/app/config.py:119` |
+| `PREFLIGHT_HEADER_BYTES` | non | 1 Mio | Octets lus pour le pré-vol | `backend/app/config.py:122` |
+| `GLANCE_ACTIVE_TIMEOUT_SECONDS` | non | `600` | Attente de l'état `active` dans Glance | `backend/app/config.py:124` |
+| `VIRTIO_WIN` | non | vide (`/usr/share/virtio-win`) | ISO ou répertoire des pilotes VirtIO Windows | `backend/app/config.py:131` |
+| `VIRT_TOOLS_DIR` | non | `/usr/share/virt-tools` | Répertoire de `rhsrvany.exe` / `pnp_wait.exe` | `backend/app/config.py:133` |
+| `LIBGUESTFS_BACKEND` | non | `direct` | Backend libguestfs | `backend/app/config.py:135` |
+| `V2V_TIMEOUT_SECONDS` | non | `14400` (4 h) | Délai maximal d'une préparation virt-v2v | `backend/app/config.py:137` |
+
+### Observabilité et notifications
+
+| Variable | Obligatoire | Valeur par défaut | Rôle | Lue dans |
+|---|---|---|---|---|
+| `LOG_LEVEL` | non | `INFO` | Niveau de journalisation | `backend/app/config.py:41` |
+| `LOG_FORMAT` | non | `text` | `text` ou `json` | `backend/app/config.py:42` |
+| `ENABLE_METRICS` | non | `true` | Métriques Prometheus sur `/metrics` | `backend/app/config.py:102` |
+| `NOTIFY_WEBHOOK_URL` | non | vide (désactivé) | Webhook de fin (Slack, Teams, JSON) | `backend/app/config.py:86` |
+| `NOTIFY_ON` | non | `all` | `all`, `success` ou `failure` | `backend/app/config.py:88` |
+| `NOTIFY_TIMEOUT_SECONDS` | non | `10` | Délai d'un envoi | `backend/app/config.py:90` |
+| `NOTIFY_EMAIL_TO` | non | vide (désactivé) | Destinataires e-mail (CSV) | `backend/app/config.py:93` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_FROM`, `SMTP_USE_TLS` | si e-mail | vide, `587`, vide, vide, `true` | Serveur SMTP | `backend/app/config.py:94-99` |
+| `SMTP_PASSWORD` | si e-mail | vide | **Secret** SMTP | `backend/app/config.py:97` |
+
+### Connexion GitHub
+
+1. Créer une **OAuth App** sur <https://github.com/settings/developers>, avec pour
+   *Authorization callback URL* : `https://<votre-domaine>/api/auth/github/callback`.
+2. Renseigner `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_ALLOWED_LOGINS` et
+   `SESSION_SECRET` dans `backend/.env`.
+
+Une fois activé, toutes les routes `/api/*` (hors `/api/auth/*`) exigent une session GitHub
+valide. Le **jeton d'API** (`API_TOKEN` → en-tête `X-API-Token`) reste accepté en parallèle pour
+les accès programmatiques.
+
+## Lancement en local
+
+### Avec Docker Compose (recommandé)
+
+```bash
+docker compose up --build
+```
+
+- Frontend : http://localhost:5173 (`docker-compose.yml:44`)
+- Documentation de l'API : http://localhost:8000/docs (`docker-compose.yml:17`)
+
+`./scripts/start.sh` fait la même chose en arrière-plan (`docker compose up --build -d`) après
+avoir vérifié la présence de Docker. Pour la préparation virt-v2v, vérifier les dépendances :
+
+```bash
+curl -s localhost:8000/api/conversion/capabilities   # windows_ready: true attendu
+```
+
+Il n'y a pas de compte de démonstration : sans authentification configurée, l'application est
+ouverte (voir la mise en garde de « Configuration »).
+
+### Sans Docker (développement)
+
+```bash
+# Backend (depuis backend/, venv activé)
+uvicorn app.main:app --reload --port 8000
+
+# Frontend (dans un autre terminal, depuis frontend/)
+npm run dev
+```
+
+> En dev hors Docker, le proxy Vite cible `http://backend:8000` (nom de service Docker,
+> `frontend/vite.config.js`). Adaptez `server.proxy['/api'].target` vers `http://localhost:8000`.
+
+### Tests et vérifications avant commit
+
+Mêmes étapes que la CI (`.github/workflows/ci.yml`) :
+
+```bash
+cd backend && ruff check app tests && pytest -q && cd ..
+cd frontend && npm test && npm run build && cd ..
+```
+
+Les tests d'intégration `backend/tests/test_qemu_integration.py` fabriquent de vraies images
+VMDK/QCOW2 (MBR/GPT, UEFI, backing file, snapshots, corruption) et sont ignorés si `qemu-img`
+n'est pas installé. Des hooks `pre-commit` sont déclarés dans `.pre-commit-config.yaml`
+(espaces, fins de fichier, YAML, gros fichiers, ruff).
+
+## Déploiement
+
+`docker-compose.yml` est un environnement de **développement** (`docker-compose.yml:1-5`) : le
+frontend y tourne en serveur Vite (`npm run dev`, `docker-compose.yml:48`). `frontend/Dockerfile`
+produit une image Nginx qui sert le build et relaie `/api/` vers `http://backend:8000`
+(streaming SSE réglé), mais aucun fichier de composition ne l'utilise.
+
+<!-- à confirmer : cible et procédure de production (hôte, reverse proxy HTTPS, utilisation de frontend/Dockerfile), et procédure de retour arrière — rien dans le dépôt ne les décrit. -->
+
+Avant toute exposition hors du poste :
+
+- définir `API_TOKEN` ou l'OAuth GitHub **avec** `GITHUB_ALLOWED_LOGINS` et un `SESSION_SECRET`
+  propre (voir « Configuration ») ;
+- restreindre `CORS_ORIGINS` à l'origine réelle du frontend ;
+- servir en HTTPS ;
+- dimensionner `TEMP_DIR` (volume `conversion-data`, `docker-compose.yml:24`) à au moins deux
+  fois la taille des plus gros disques migrés.
+
+Il n'y a ni base de données ni migration : tâches et identifiants vivent en mémoire du processus.
+Un redémarrage (y compris `scripts/hotpatch.sh`, qui envoie `SIGHUP` au processus principal)
+efface les identifiants saisis et l'historique, et abandonne les migrations en cours.
+
+> **Mise en garde — profils clients.** Le profil client actif est **global au processus**,
+> partagé par tous les utilisateurs connectés (`backend/app/config.py:208-218`). Deux opérateurs
+> qui travaillent en même temps pour deux clients différents peuvent envoyer le disque de l'un
+> dans le bucket de l'autre. Un seul opérateur à la fois par instance tant que ce point n'est pas
+> corrigé.
+
+> **Mise en garde — « Tester la connexion » réécrit le CORS du bucket.** Le test Object Storage
+> appelle `configure_bucket_cors()` (`backend/app/services/s3_service.py:578-588`), qui remplace
+> les règles CORS existantes du bucket. Vérifier les règles du client avant de tester.
+
+## Dépannage
+
+- **Windows démarre en `INACCESSIBLE_BOOT_DEVICE` ou `0xc0000225` sur OVHcloud** → pilotes
+  VirtIO absents → préparation de l'invité en mode `auto` ou `virt-v2v`, après
+  `./scripts/fetch-v2v-tools.sh` ; contrôler `GET /api/conversion/capabilities`.
+- **virt-v2v très lent** → l'appliance libguestfs tourne en émulation → décommenter
+  `devices: /dev/kvm` dans `docker-compose.yml:32-33` si l'hôte expose `/dev/kvm`.
+- **Le frontend lancé hors Docker n'atteint pas l'API** → le proxy Vite vise `backend:8000`
+  (`frontend/vite.config.js`) → le pointer vers `http://localhost:8000`.
+- **Une modification de `backend/.env` n'est pas prise en compte (Docker)** → le fichier est
+  copié dans l'image au build → `docker compose up --build`.
+- **Identifiants et tâches disparus** → redémarrage du backend (état en mémoire) → ressaisir les
+  identifiants ; les tâches en cours sont perdues.
+- **Le navigateur refuse l'upload direct (CORS)** → origine absente de `CORS_ORIGINS` ou CORS du
+  bucket non configuré → ajuster `CORS_ORIGINS`, puis « Tester la connexion » (voir la mise en
+  garde de « Déploiement »).
+- **Migration refusée par un contrôle bloquant** → image incompatible (snapshot, backing file,
+  VMDK multi-fichiers…) → voir « Compatibilité des images source » ci-dessous.
+
+## Pour aller plus loin
+
+### Fonctionnalités clés
 
 - 🖥️ **Upload direct navigateur → Object Storage** via URLs pré-signées (PUT simple < 5 Go, multipart parallélisé au-delà), avec **régénération des URLs** expirées et **annulation** d'upload.
 - 🗂️ **Explorateur de buckets** : parcourir les buckets du compte Object Storage (dossiers ou recherche récursive), repérer les images **VMware** (`.vmdk`) et **Proxmox / KVM** (`.qcow2`), les **pré-vérifier** sans téléchargement puis migrer la sélection (multi-buckets) — cf. [§ Explorateur](#explorateur-de-buckets-vmware--proxmox).
@@ -22,9 +262,7 @@
 - 🔐 **Authentification GitHub (OAuth2)** optionnelle + **jeton d'API** pour l'accès programmatique.
 - ✅ **Tests** (pytest + vitest), **CI** GitHub Actions (lint, tests, build, scan Trivy), **métriques Prometheus** et **logs JSON** structurés.
 
----
-
-## Architecture
+### Architecture
 
 ```
 ┌──────────────┐    Pre-signed URL PUT    ┌──────────────────┐
@@ -55,146 +293,14 @@
 - L'import Glance se fait via l'**API REST directe** (`PUT /v2/images/{id}/file`) pour contourner une validation `disk_format` défaillante de certaines versions d'`openstacksdk`.
 - Les propriétés Glance `hw_disk_bus=scsi`, `hw_scsi_model=virtio-scsi`, `hw_vif_model=virtio`, `hw_qemu_guest_agent=yes` sont appliquées automatiquement.
 
----
-
-## Interface (look & feel)
-
-L'UI adopte un **design clair et épuré** de type tableau de bord :
-
-- Thème clair (fond gris léger avec dégradés radiaux doux), cartes blanches à coins arrondis et ombres légères.
-- **Stepper horizontal numéroté** guidant les 3 étapes du workflow, avec progression animée et coche de validation.
-- Badges d'icônes arrondis à teinte douce (vert émeraude pour le primaire, bleu pour le stockage, indigo pour OVH).
-- Barre supérieure sticky avec logo et pastilles de statut (Config / Upload).
-
-**Design system** centralisé dans `tailwind.config.js` (palettes `brand` / `accent` / `ovh`, ombres `card`) et `src/index.css` (classes utilitaires `.card`, `.input-field`, `.field-label`, `.icon-badge`).
-
----
-
-## Stack technique
-
-| Composant | Technologie |
-|-----------|-------------|
-| Backend | Python 3.12, FastAPI, Uvicorn |
-| Frontend | React 18, Tailwind CSS 3, Vite 6, lucide-react |
-| Object Storage SDK | boto3 (S3-compatible) |
-| OpenStack SDK | openstacksdk |
-| Conversion | qemu-img (qemu-utils) |
-| Conteneurisation | Docker, Docker Compose |
-
----
-
-## Prérequis
-
-- **Docker** et **Docker Compose** installés
-- Un **conteneur OVH Object Storage** (S3-compatible) avec des credentials (Access Key / Secret Key)
-- Un **projet OVHcloud Public Cloud** avec un utilisateur OpenStack
-- Les images à migrer : `.vmdk` (monolithicSparse ou streamOptimized, fichier unique), `.qcow2` (autonome), archive `.ova` ou sauvegarde Proxmox `vzdump` (`.vma[.zst|.gz|.lzo]`)
-- Côté backend (hors Docker) : `qemu-utils` ≥ 6 (`qemu-img`) et `prlimit` (util-linux) pour borner l'inspection des fichiers
-
----
-
-## Lancement rapide
-
-### Avec Docker Compose (recommandé)
-
-```bash
-# Cloner le projet
-git clone <repo-url>
-cd cloud-migration-app-vmware-openstack
-
-# Lancer les services
-docker compose up --build
-
-# Accéder à l'application
-# Frontend : http://localhost:5173
-# API docs : http://localhost:8000/docs
-```
-
-### Sans Docker (développement)
-
-```bash
-# ── Backend ──
-cd backend
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-# Installer qemu-utils (Ubuntu/Debian)
-sudo apt install qemu-utils
-uvicorn app.main:app --reload --port 8000
-
-# ── Frontend (dans un autre terminal) ──
-cd frontend
-npm install
-npm run dev
-```
-
-> En dev hors Docker, le proxy Vite cible `http://backend:8000` (nom de service Docker).
-> Adaptez `frontend/vite.config.js` (`server.proxy['/api'].target`) vers `http://localhost:8000` si besoin.
-
----
-
-## Structure du projet
-
-```
-cloud-migration-app-vmware-openstack/
-├── backend/
-│   ├── app/
-│   │   ├── main.py              # Point d'entrée FastAPI (CORS, routers, health)
-│   │   ├── config.py            # Configuration & stockage credentials (mémoire)
-│   │   ├── models/
-│   │   │   └── schemas.py       # Modèles Pydantic (validation)
-│   │   ├── routers/
-│   │   │   ├── auth.py          # Authentification GitHub OAuth2
-│   │   │   ├── settings.py      # Config, tests connexion, profils, notifications
-│   │   │   ├── s3.py            # Endpoints upload S3 (presigned / multipart)
-│   │   │   └── conversion.py    # Endpoints conversion, rapport & flavors
-│   │   └── services/
-│   │       ├── s3_service.py    # Logique S3 (presigned URLs, multipart, CORS)
-│   │       ├── glance_service.py # Import OpenStack Glance + flavors Nova
-│   │       ├── conversion_service.py # Pipeline VMDK/QCOW2 → QCOW2 → Glance (+ SHA-256)
-│   │       ├── disk_inspection.py # Contrôles de compatibilité (en-têtes, qemu-img, MBR/GPT)
-│   │       ├── archive_extraction.py # Extraction OVA (OVF/manifeste) et vzdump (lecteur VMA)
-│   │       ├── guest_preparation.py # Préparation de l'invité par virt-v2v (pilotes VirtIO)
-│   │       ├── image_catalog.py # Explorateur de buckets (classification VMware / Proxmox)
-│   │       ├── report_service.py # Rapport de migration HTML (souveraineté)
-│   │       └── notification_service.py # Notifications webhook / e-mail
-│   ├── tests/                   # pytest (services + routers, TestClient)
-│   ├── requirements.txt
-│   └── Dockerfile
-├── frontend/
-│   ├── src/
-│   │   ├── App.jsx              # Composant racine (stepper + workflow)
-│   │   ├── index.css            # Design system (thème clair, utilitaires)
-│   │   ├── components/
-│   │   │   ├── Login.jsx            # Page de connexion GitHub
-│   │   │   ├── SovereigntyBanner.jsx # Bandeau souveraineté des données
-│   │   │   ├── ProfileSelector.jsx  # Sélecteur de profil client (multi-tenant)
-│   │   │   ├── Notifications.jsx     # Configuration des notifications
-│   │   │   ├── Settings.jsx     # Formulaire credentials
-│   │   │   ├── Upload.jsx       # Upload .vmdk / .qcow2 (drag & drop)
-│   │   │   ├── BucketBrowser.jsx # Explorateur de buckets (VMware / Proxmox)
-│   │   │   └── TaskMonitor.jsx  # Suivi des conversions (SSE, lot, rapport)
-│   │   ├── utils/               # cost.js, format.js, disk.js, sovereignty.js (+ tests)
-│   │   └── api/
-│   │       └── client.js        # Client API axios
-│   ├── package.json · tailwind.config.js · vite.config.js
-│   └── Dockerfile               # Build multi-stage (Node → Nginx)
-├── docker-compose.yml
-├── IMPROVEMENTS.md              # Roadmap des améliorations & optimisations
-└── README.md
-```
-
----
-
-## Workflow d'utilisation
+### Workflow d'utilisation
 
 1. **Configurer** les credentials OVH Object Storage et OVH OpenStack dans l'étape « Configuration » (test de connexion + configuration CORS automatique du bucket).
 2. **Uploader** un fichier `.vmdk` ou `.qcow2` (drag & drop ou sélection) → envoi direct vers Object Storage (PUT simple < 5 Go, multipart au-delà).
 3. **Convertir & Importer** → le backend contrôle l'image (pré-vol sur l'en-tête, puis contrôles complets), la convertit en QCOW2 normalisé (compressé), vérifie la conversion bit à bit, détecte le firmware (BIOS/UEFI), ajuste la taille virtuelle si c'est sûr, puis l'importe dans Glance et vérifie son intégrité.
 4. **Consulter** les contrôles de compatibilité dans la carte de la tâche (ou le rapport HTML) puis **vérifier** l'image dans votre console OVHcloud Public Cloud.
 
----
-
-## Préparation de l'invité (virt-v2v)
+### Préparation de l'invité (virt-v2v)
 
 Une VM venant de VMware (ou d'un KVM sans pilotes VirtIO) ne trouve pas son disque
 au démarrage sur le bus VirtIO d'OVHcloud : Windows affiche `0xc0000225` ou
@@ -231,9 +337,7 @@ curl -s localhost:8000/api/conversion/capabilities   # windows_ready: true atten
 - virt-v2v ≥ 2.3 requis pour préparer Windows au bus **virtio-scsi** (`--block-driver`) ;
   avec une version antérieure (Debian 12 : 2.2), le bus `virtio` (virtio-blk) est retenu.
 
----
-
-## Archives OVA et sauvegardes vzdump
+### Archives OVA et sauvegardes vzdump
 
 Une archive contient une VM complète : le pipeline en extrait le **disque de
 démarrage** puis applique les contrôles et la conversion habituels.
@@ -263,9 +367,7 @@ Non supporté : sauvegardes de **conteneurs LXC** (`vzdump-lxc-*.tar.*`, signal�
 non migrables dans l'explorateur) et format **Proxmox Backup Server** (dédupliqué,
 à restaurer d'abord). Dépendances : `zstandard` (Python) et `lzop` (paquet système, inclus dans l'image Docker).
 
----
-
-## Explorateur de buckets (VMware / Proxmox)
+### Explorateur de buckets (VMware / Proxmox)
 
 Onglet **Conversion → « Explorer les buckets »** :
 
@@ -297,9 +399,7 @@ Les buckets explorés doivent appartenir au **même compte Object Storage** que 
 (mêmes credentials, même région/endpoint). Les sauvegardes Proxmox `vzdump`
 (`.vma.zst`) et les archives `.ova` ne sont pas des disques directement migrables.
 
----
-
-## Compatibilité des images source
+### Compatibilité des images source
 
 Les contrôles sont exécutés **du moins coûteux au plus coûteux** ; tout contrôle
 **bloquant** interrompt la migration avec un message explicite (visible dans l'UI,
@@ -342,9 +442,46 @@ Variables associées (`backend/.env.example`) : `VERIFY_CONVERSION`,
 > Le préfixe S3 historique `vmdk-uploads/` est conservé pour les deux formats
 > (compatibilité avec les objets déjà uploadés).
 
----
+### Profils clients (multi-tenant MSP)
 
-## API Endpoints
+Un prestataire (MSP) gérant plusieurs clients peut **cloisonner les credentials
+par client** au lieu d'un jeu global partagé. Chaque **profil** possède son propre
+couple Object Storage + OpenStack ; le **profil actif** alimente de façon
+transparente les services S3/Glance (les caches de connexion s'invalident
+automatiquement au changement de profil).
+
+- Sélecteur de profil en tête de l'étape « Configuration » : créer, basculer, supprimer.
+- Le profil est **tracé sur chaque tâche** et apparaît dans le rapport de migration.
+- Le profil `default` est toujours présent et non supprimable.
+
+> Le cloisonnement repose sur un **profil actif** : basculer de profil oriente les
+> opérations suivantes vers les credentials du client concerné. Voir la roadmap
+> ([IMPROVEMENTS.md](IMPROVEMENTS.md)) pour l'isolation stricte par tâche.
+
+### Intégrité & rapport de migration
+
+- **Empreintes SHA-256** calculées sur le **fichier source** (VMDK/QCOW2, après téléchargement) et
+  sur le **QCOW2** (juste avant l'import Glance, après resize éventuel) — preuve de
+  non-altération pour l'audit. Calcul par blocs (économe en mémoire) et
+  **désactivable** via `COMPUTE_CHECKSUMS=false` pour les très gros disques.
+- **Rapport HTML autonome** (`GET /api/conversion/tasks/{id}/report`, `?download=1`
+  pour le téléchargement) — imprimable en PDF par le navigateur. Il rappelle la
+  **résidence des données** (région OVHcloud en France/UE, conformité RGPD),
+  récapitule les tailles/dimensionnement/firmware, et inclut une section **Intégrité** avec
+  les empreintes SHA-256 et une section **Contrôles de compatibilité**. Livrable client / trace d'audit.
+
+### Notifications de fin de migration
+
+Les migrations durent souvent plusieurs heures : une notification **best-effort**
+est envoyée dès qu'une tâche se termine (succès/échec). L'envoi n'échoue **jamais**
+le pipeline.
+
+- **Webhook** Slack / Microsoft Teams / JSON générique (format auto-détecté depuis l'URL).
+- **E-mail** via SMTP (optionnel).
+- Configurable par variables d'environnement **et à chaud** via l'UI /
+  `POST /api/settings/notifications`, avec un bouton **Tester**.
+
+### API Endpoints
 
 | Méthode | Endpoint | Description |
 |---------|----------|-------------|
@@ -386,84 +523,30 @@ Variables associées (`backend/.env.example`) : `VERIFY_CONVERSION`,
 | `GET`  | `/api/conversion/tasks` | Lister toutes les tâches |
 | `GET`  | `/api/conversion/flavors` | Lister les flavors OVHcloud (Nova) |
 
----
+### Interface (look & feel)
 
-## Authentification GitHub (optionnelle)
+L'UI adopte un **design clair et épuré** de type tableau de bord :
 
-Une page de connexion **« Se connecter avec GitHub »** protège l'application
-lorsque l'OAuth est configuré. Tant que `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`
-ne sont pas renseignés, l'application reste ouverte (mode dev).
+- Thème clair (fond gris léger avec dégradés radiaux doux), cartes blanches à coins arrondis et ombres légères.
+- **Stepper horizontal numéroté** guidant les 3 étapes du workflow, avec progression animée et coche de validation.
+- Badges d'icônes arrondis à teinte douce (vert émeraude pour le primaire, bleu pour le stockage, indigo pour OVH).
+- Barre supérieure sticky avec logo et pastilles de statut (Config / Upload).
 
-1. Créer une **OAuth App** sur <https://github.com/settings/developers>
-   - *Authorization callback URL* : `https://<votre-domaine>/api/auth/github/callback`
-2. Renseigner les variables (cf. `backend/.env.example`) :
+**Design system** centralisé dans `tailwind.config.js` (palettes `brand` / `accent` / `ovh`, ombres `card`) et `src/index.css` (classes utilitaires `.card`, `.input-field`, `.field-label`, `.icon-badge`).
 
-   ```env
-   GITHUB_CLIENT_ID=...
-   GITHUB_CLIENT_SECRET=...
-   SESSION_SECRET=<clé aléatoire ≥ 32 caractères>
-   # Optionnel : restreindre l'accès à certains comptes
-   GITHUB_ALLOWED_LOGINS=alice,bob
-   ```
+### Stack technique
 
-Une fois activé, toutes les routes `/api/*` (hors `/api/auth/*`) exigent une
-session GitHub valide. Le **jeton d'API** (`API_TOKEN` → en-tête `X-API-Token`)
-reste accepté en parallèle pour les accès programmatiques.
+| Composant | Technologie |
+|-----------|-------------|
+| Backend | Python 3.12, FastAPI, Uvicorn |
+| Frontend | React 18, Tailwind CSS 3, Vite 6, lucide-react |
+| Object Storage SDK | boto3 (S3-compatible) |
+| OpenStack SDK | openstacksdk |
+| Conversion | qemu-img (qemu-utils) |
+| Conteneurisation | Docker, Docker Compose |
 
----
+### Structure du projet
 
-## Profils clients (multi-tenant MSP)
-
-Un prestataire (MSP) gérant plusieurs clients peut **cloisonner les credentials
-par client** au lieu d'un jeu global partagé. Chaque **profil** possède son propre
-couple Object Storage + OpenStack ; le **profil actif** alimente de façon
-transparente les services S3/Glance (les caches de connexion s'invalident
-automatiquement au changement de profil).
-
-- Sélecteur de profil en tête de l'étape « Configuration » : créer, basculer, supprimer.
-- Le profil est **tracé sur chaque tâche** et apparaît dans le rapport de migration.
-- Le profil `default` est toujours présent et non supprimable.
-
-> Le cloisonnement repose sur un **profil actif** : basculer de profil oriente les
-> opérations suivantes vers les credentials du client concerné. Voir la roadmap
-> ([IMPROVEMENTS.md](IMPROVEMENTS.md)) pour l'isolation stricte par tâche.
-
----
-
-## Intégrité & rapport de migration
-
-- **Empreintes SHA-256** calculées sur le **fichier source** (VMDK/QCOW2, après téléchargement) et
-  sur le **QCOW2** (juste avant l'import Glance, après resize éventuel) — preuve de
-  non-altération pour l'audit. Calcul par blocs (économe en mémoire) et
-  **désactivable** via `COMPUTE_CHECKSUMS=false` pour les très gros disques.
-- **Rapport HTML autonome** (`GET /api/conversion/tasks/{id}/report`, `?download=1`
-  pour le téléchargement) — imprimable en PDF par le navigateur. Il rappelle la
-  **résidence des données** (région OVHcloud en France/UE, conformité RGPD),
-  récapitule les tailles/dimensionnement/firmware, et inclut une section **Intégrité** avec
-  les empreintes SHA-256 et une section **Contrôles de compatibilité**. Livrable client / trace d'audit.
-
----
-
-## Notifications de fin de migration
-
-Les migrations durent souvent plusieurs heures : une notification **best-effort**
-est envoyée dès qu'une tâche se termine (succès/échec). L'envoi n'échoue **jamais**
-le pipeline.
-
-- **Webhook** Slack / Microsoft Teams / JSON générique (format auto-détecté depuis l'URL).
-- **E-mail** via SMTP (optionnel).
-- Configurable par variables d'environnement **et à chaud** via l'UI /
-  `POST /api/settings/notifications`, avec un bouton **Tester**.
-
-```env
-NOTIFY_WEBHOOK_URL=https://hooks.slack.com/services/...
-NOTIFY_ON=all            # all | success | failure
-# E-mail (optionnel) — nécessite un serveur SMTP
-NOTIFY_EMAIL_TO=ops@exemple.fr
-SMTP_HOST=smtp.exemple.fr
-SMTP_PORT=587
-SMTP_USER=...
-SMTP_PASSWORD=...
 ```
 
 **Destinations internes refusées (SEC-20).** Le webhook, l'`auth_url` Keystone
@@ -489,16 +572,11 @@ cd backend && ruff check app tests && pytest -q
 cd frontend && npm test && npm run build
 ```
 
-Les tests d'intégration `tests/test_qemu_integration.py` fabriquent de vraies
-images VMDK/QCOW2 (MBR/GPT, UEFI, backing file, snapshots, corruption) et sont
-ignorés si `qemu-img` n'est pas installé (`sudo apt install qemu-utils`).
-
-La **CI GitHub Actions** (`.github/workflows/ci.yml`) installe `qemu-utils`, exécute
-ces mêmes étapes plus un **scan de vulnérabilités Trivy** à chaque push / pull request.
-
----
-
-## Améliorations & optimisations
+### Améliorations & optimisations
 
 Ce POC est fonctionnel. Les pistes d'amélioration (sécurité, performance, robustesse,
 scalabilité, UX, qualité) sont détaillées et priorisées dans **[IMPROVEMENTS.md](IMPROVEMENTS.md)**.
+
+## Licence
+
+Propriétaire — usage interne opensaas88.
