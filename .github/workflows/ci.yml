@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+# Moindre privilège (CICD-03) : les trois jobs ne font que lire le dépôt.
+permissions:
+  contents: read
+
 jobs:
   backend:
     name: Backend (lint + tests)
@@ -13,9 +17,11 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -40,9 +46,11 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "20"
           cache: npm
@@ -61,12 +69,22 @@ jobs:
     name: Scan vulnérabilités (Trivy)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Installer Trivy
+        # Script et binaire épinglés (CICD-03) : l'ancienne version lisait le
+        # script sur `main` et installait la dernière version publiée, donc du
+        # code tiers qui pouvait changer d'une exécution à l'autre sans revue.
+        # Le script est lu au SHA du tag v0.77.0 ; il vérifie la somme de
+        # contrôle de l'archive téléchargée. Montée : changer les deux valeurs.
+        env:
+          TRIVY_VERSION: v0.77.0
+          TRIVY_SCRIPT_SHA: 4443afacf0ed5869ea54462418ba06d9aaecdc0d
         run: |
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
-            | sh -s -- -b /usr/local/bin
+          curl -sfL "https://raw.githubusercontent.com/aquasecurity/trivy/${TRIVY_SCRIPT_SHA}/contrib/install.sh" \
+            | sh -s -- -b /usr/local/bin "${TRIVY_VERSION}"
 
       - name: Trivy — scan du système de fichiers
         # Non bloquant : rapport informatif (les dépendances sont déjà épinglées).
