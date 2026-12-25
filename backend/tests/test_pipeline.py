@@ -50,6 +50,8 @@ def _mock_pipeline(monkeypatch, tmp_path):
         captured["order"].append("download")
         captured["download_total"] = total_size
         captured["s3_creds"] = creds
+        # Réservation d'espace visible pendant la conversion (GET /api/system/storage).
+        captured["reservations"] = dict(cs._disk_reservations)
         with open(local_path, "wb") as fh:
             fh.write(captured["source"])
         return os.path.getsize(local_path)
@@ -153,6 +155,33 @@ async def test_checksums_skipped_when_disabled(_mock_pipeline, monkeypatch):
         assert task.status == TaskStatus.COMPLETED
         assert task.source_sha256 is None
         assert task.qcow2_sha256 is None
+    finally:
+        cs._tasks.pop(task.task_id, None)
+
+
+async def test_disk_reservation_held_during_pipeline_then_released(_mock_pipeline):
+    """Pendant le pipeline, l'espace réservé est taille × facteur ; libéré à la fin."""
+    task = cs.create_conversion_task(s3_key="vmdk-uploads/x.vmdk", image_name="img")
+    try:
+        await _run(task.task_id)
+        reserved, _work_dir = _mock_pipeline["reservations"][task.task_id]
+        assert reserved == int(len(VMDK_BYTES) * cs.DISK_SPACE_FACTOR)
+        assert task.task_id not in cs._disk_reservations
+    finally:
+        cs._tasks.pop(task.task_id, None)
+
+
+async def test_disk_reservation_released_on_failure(_mock_pipeline, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("panne qemu")
+
+    monkeypatch.setattr(cs, "_run_qemu_convert", boom)
+    task = cs.create_conversion_task(s3_key="vmdk-uploads/x.vmdk", image_name="img")
+    try:
+        await _run(task.task_id)
+        assert task.status == TaskStatus.FAILED
+        assert task.task_id in _mock_pipeline["reservations"]
+        assert task.task_id not in cs._disk_reservations
     finally:
         cs._tasks.pop(task.task_id, None)
 

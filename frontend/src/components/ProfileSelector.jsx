@@ -89,7 +89,7 @@ export default function ProfileSelector({ onProfileChange }) {
           <Users className="w-5 h-5 text-brand-500" />
         </div>
         <div className="flex-1">
-          <h3 className="text-sm font-bold text-gray-900">Profil client</h3>
+          <h3 className="text-[15px] font-black tracking-tight text-gray-900">Profil client</h3>
           <p className="text-xs text-gray-400">
             Cloisonne les credentials par client (MSP / multi-tenant)
           </p>

@@ -215,7 +215,7 @@ export default function Settings({ onConfigured }) {
               <CloudCog className="w-5 h-5 text-accent-500" />
             </div>
             <div className="text-left">
-              <h3 className="text-sm font-bold text-gray-900">OVH Object Storage</h3>
+              <h3 className="text-[15px] font-black tracking-tight text-gray-900">OVH Object Storage</h3>
               <p className="text-xs text-gray-400">Stockage S3-compatible — SBG / RBX / GRA</p>
             </div>
           </div>
@@ -260,8 +260,7 @@ export default function Settings({ onConfigured }) {
             <button
               onClick={handleSaveS3}
               disabled={s3Status === 'loading' || !s3.access_key || !s3.secret_key || !s3.bucket_name}
-              className="w-full py-2.5 rounded-xl text-sm font-semibold transition-all duration-200
-                bg-accent-50 text-accent-600 hover:bg-accent-100 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="btn btn-primary w-full"
             >
               {s3Status === 'loading' ? 'Connexion en cours…' : 'Sauvegarder & Tester'}
             </button>
@@ -280,7 +279,7 @@ export default function Settings({ onConfigured }) {
               <ShieldCheck className="w-5 h-5 text-ovh-light" />
             </div>
             <div className="text-left">
-              <h3 className="text-sm font-bold text-gray-900">OVHcloud OpenStack</h3>
+              <h3 className="text-[15px] font-black tracking-tight text-gray-900">OVHcloud OpenStack</h3>
               <p className="text-xs text-gray-400">Glance — catalogue d'images</p>
             </div>
           </div>
@@ -314,8 +313,7 @@ export default function Settings({ onConfigured }) {
             <button
               onClick={handleSaveOvh}
               disabled={ovhStatus === 'loading' || !ovh.project_id || !ovh.username || !ovh.password}
-              className="w-full py-2.5 rounded-xl text-sm font-semibold transition-all duration-200
-                bg-ovh-50 text-ovh-light hover:bg-indigo-100 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="btn btn-primary w-full"
             >
               {ovhStatus === 'loading' ? 'Connexion en cours…' : 'Sauvegarder & Tester'}
             </button>

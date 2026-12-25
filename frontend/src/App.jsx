@@ -6,8 +6,9 @@
  *   2. Upload (envoi de l'image .vmdk / .qcow2 ou de l'archive .ova / vzdump vers S3)
  *   3. Conversion & Import (VMDK / QCOW2 → QCOW2 contrôlé → Glance)
  *
- * Look & feel : tableau de bord clair et épuré (cartes blanches,
- * ombres douces, badges d'icônes arrondis, accent vert émeraude).
+ * Look & feel : DA de la page /offre/ de PBSaaS — en-tête blanc collant,
+ * bandeau d'accueil en dégradé vert pâle, étapes en cartes, bandeau
+ * souveraineté en section marine, accent vert #047857.
  */
 
 import { useState, useEffect } from 'react'
@@ -20,7 +21,8 @@ import UploadPanel from './components/Upload'
 import TaskMonitor from './components/TaskMonitor'
 import Login from './components/Login'
 import SovereigntyBanner from './components/SovereigntyBanner'
-import { getAuthConfig, getCurrentUser, logout } from './api/client'
+import { getAuthConfig, getCurrentUser, getSystemStorage, logout } from './api/client'
+import { formatGo } from './utils/storage'
 
 // Définition des étapes du workflow
 const TABS = [
@@ -34,16 +36,20 @@ export default function App() {
   const [configured, setConfigured] = useState(false)
   const [uploadedFile, setUploadedFile] = useState(null)
 
-  // ── Authentification (GitHub OAuth, optionnelle) ──
+  // ── Authentification (GitHub OAuth et/ou comptes locaux) ──
   const [authChecked, setAuthChecked] = useState(false)
   const [authRequired, setAuthRequired] = useState(false)
+  const [authMethods, setAuthMethods] = useState({ github: false, local: false })
   const [user, setUser] = useState(null)
 
   useEffect(() => {
     (async () => {
       try {
         const cfg = await getAuthConfig()
-        if (cfg.data.github_enabled) {
+        const methods = { github: !!cfg.data.github_enabled, local: !!cfg.data.local_enabled }
+        setAuthMethods(methods)
+        // Session obligatoire dès qu'une méthode de connexion est configurée.
+        if (methods.github || methods.local) {
           setAuthRequired(true)
           try {
             const me = await getCurrentUser()
@@ -59,6 +65,30 @@ export default function App() {
       }
     })()
   }, [])
+
+  // ── Pastille « Disque : N Go libres » (en-tête) ──
+  // Rafraîchie toutes les 60 s, à chaque changement d'étape et au retour sur
+  // l'onglet du navigateur. Masquée si la volumétrie est indisponible.
+  const appVisible = authChecked && (!authRequired || !!user)
+  const [disk, setDisk] = useState(null)
+  useEffect(() => {
+    if (!appVisible) return undefined
+    let alive = true
+    const load = () => {
+      getSystemStorage()
+        .then(res => { if (alive) setDisk(res.data) })
+        .catch(() => { if (alive) setDisk(null) })
+    }
+    load()
+    const timer = setInterval(load, 60_000)
+    const onVisible = () => { if (document.visibilityState === 'visible') load() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      alive = false
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [appVisible, activeTab])
 
   const handleLogout = async () => {
     try { await logout() } catch { /* ignore */ }
@@ -76,7 +106,6 @@ export default function App() {
     setTimeout(() => setActiveTab('conversion'), 800)
   }
 
-  const activeIdx = TABS.findIndex(t => t.id === activeTab)
   const isComplete = (id) =>
     (id === 'settings' && configured) || (id === 'upload' && !!uploadedFile)
   const isEnabled = (id) =>
@@ -86,136 +115,144 @@ export default function App() {
   if (!authChecked) {
     return (
       <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="w-6 h-6 text-brand-500 animate-spin" />
+        <Loader2 className="w-6 h-6 text-brand-fill animate-spin" />
       </div>
     )
   }
   if (authRequired && !user) {
-    return <Login />
+    return (
+      <Login
+        githubEnabled={authMethods.github}
+        localEnabled={authMethods.local}
+        onLoggedIn={setUser}
+      />
+    )
   }
 
   return (
-    <div className="min-h-screen">
-      {/* ── Barre supérieure ─────────────────────── */}
-      <header className="sticky top-0 z-20 bg-white/80 backdrop-blur-md border-b border-gray-100">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="icon-badge w-10 h-10 bg-brand-50 border border-brand-100">
-              <Cloud className="w-5 h-5 text-brand-500" />
-            </div>
-            <div className="leading-tight">
-              <h1 className="text-[15px] font-bold text-gray-900 tracking-tight">
+    <div className="min-h-screen bg-white">
+      {/* ── En-tête blanc collant (navigation de /offre/) ── */}
+      <header className="sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-line">
+        <div className="max-w-[1100px] mx-auto px-4 sm:px-6 h-16 flex items-center gap-3.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="icon-badge w-[34px] h-[34px] bg-brand-500 text-white flex-none" aria-hidden="true">
+              <Cloud className="w-[18px] h-[18px]" />
+            </span>
+            <div className="leading-tight min-w-0">
+              <h1 className="text-base font-black tracking-tight text-gray-900">
                 Cloud Migration
               </h1>
-              <p className="text-xs text-gray-400">VMDK / QCOW2 → OVHcloud</p>
+              <p className="text-[11px] font-semibold text-muted truncate">VMware → OpenStack · OVHcloud</p>
             </div>
           </div>
 
+          <span className="flex-1" />
+
           {/* Pastilles de statut + utilisateur connecté */}
-          <div className="flex items-center gap-2">
-            <div className="hidden sm:flex items-center gap-2">
-              <StatusPill ok={configured} label="Config" />
-              <StatusPill ok={!!uploadedFile} label="Upload" />
-            </div>
-            {user && (
-              <div className="flex items-center gap-2 pl-2 sm:border-l sm:border-gray-100">
-                {user.avatar_url && (
-                  <img
-                    src={user.avatar_url}
-                    alt={user.login}
-                    className="w-7 h-7 rounded-full border border-gray-200"
-                  />
-                )}
-                <span className="hidden sm:block text-xs font-medium text-gray-600">
-                  {user.login}
-                </span>
-                <button
-                  onClick={handleLogout}
-                  title="Se déconnecter"
-                  className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              </div>
-            )}
+          <div className="hidden sm:flex items-center gap-2">
+            <StatusPill ok={configured} label="Configuration" />
+            <StatusPill ok={!!uploadedFile} label="Upload" />
           </div>
+          {disk && <DiskPill disk={disk} />}
+          {user && (
+            <div className="flex items-center gap-2 sm:pl-3 sm:border-l sm:border-line">
+              {user.avatar_url ? (
+                <img
+                  src={user.avatar_url}
+                  alt={user.login}
+                  className="w-7 h-7 rounded-full border border-line"
+                />
+              ) : (
+                <span aria-hidden="true"
+                  className="w-7 h-7 rounded-full grid place-items-center text-[12px] font-extrabold text-white
+                    bg-gradient-to-br from-brand-400 to-brand-500">
+                  {(user.login || '?').slice(0, 2).toUpperCase()}
+                </span>
+              )}
+              <span className="hidden sm:block text-[13px] font-semibold text-muted">
+                {user.login}
+              </span>
+              <button
+                onClick={handleLogout}
+                title="Se déconnecter"
+                aria-label="Se déconnecter"
+                className="p-1.5 rounded-lg hover:bg-gray-100 text-muted hover:text-gray-900 transition-colors"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
-      {/* ── Contenu principal ────────────────────── */}
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
-
-        {/* ── En-tête de page ────────────────────── */}
-        <div className="text-center mb-10 animate-slide-up">
-          <div className="icon-badge w-16 h-16 bg-brand-50 border border-brand-100 mx-auto mb-5">
-            <Cloud className="w-8 h-8 text-brand-500" strokeWidth={1.75} />
+      {/* ── Bandeau d'accueil (hero de /offre/) ── */}
+      <section className="border-b border-line pt-10 pb-9 sm:pt-11 sm:pb-10"
+        style={{ background: 'linear-gradient(160deg, #ecfdf5 0%, #f8fafc 60%, #fff 100%)' }}>
+        <div className="max-w-[1100px] mx-auto px-4 sm:px-6">
+          <div className="inline-flex items-center gap-2 mb-4 rounded-[20px] px-3.5 py-1 text-[11.5px] font-extrabold
+            uppercase tracking-[0.08em] text-brand-600 border"
+            style={{ background: 'rgba(4,120,87,.1)', borderColor: 'rgba(4,120,87,.2)' }}>
+            <span className="w-[7px] h-[7px] rounded-full bg-brand-fill" aria-hidden="true" />
+            Souverain · OVHcloud France · VMware → OpenStack
           </div>
-          <h2 className="text-3xl font-bold text-gray-900 tracking-tight">
-            Cloud Migration Tool
+          <h2 className="font-black tracking-[-0.03em] leading-[1.12] text-gray-900"
+            style={{ fontSize: 'clamp(26px, 3.4vw, 40px)' }}>
+            Migrez vos VM vers OVHcloud,<br />
+            <span className="text-brand-500">sans perdre le fil</span>
           </h2>
-          <p className="text-[15px] text-gray-400 mt-2 max-w-md mx-auto">
-            Migrez vos images VMware{' '}
-            <span className="font-mono text-gray-500">.vmdk</span>,{' '}
-            <span className="font-mono text-gray-500">.ova</span>, Proxmox{' '}
-            <span className="font-mono text-gray-500">.qcow2</span> /{' '}
-            <span className="font-mono text-gray-500">vzdump</span> vers OVHcloud
-            Public Cloud — Object Storage, contrôles de compatibilité, conversion QCOW2 et import Glance.
+          <p className="text-[15px] text-muted max-w-[560px] mt-2.5">
+            Disques <code>.vmdk</code>, <code>.ova</code>, <code>.qcow2</code> et sauvegardes{' '}
+            <code>vzdump</code> : envoi vers l'Object Storage, contrôles de compatibilité,
+            conversion QCOW2 et import Glance.
           </p>
         </div>
+      </section>
 
-        {/* ── Bandeau souveraineté ───────────────── */}
-        <div className="mb-6">
-          <SovereigntyBanner />
-        </div>
+      {/* ── Contenu principal ────────────────────── */}
+      <main className="max-w-[1100px] mx-auto px-4 sm:px-6 pt-7 pb-12">
 
-        {/* ── Stepper horizontal ─────────────────── */}
-        <nav className="flex items-center mb-8">
+        {/* ── Étapes en cartes ───────────────────── */}
+        <nav aria-label="Étapes" className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
           {TABS.map((tab, idx) => {
             const done = isComplete(tab.id)
             const active = activeTab === tab.id
             const enabled = isEnabled(tab.id)
             return (
-              <div key={tab.id} className="flex items-center flex-1 last:flex-none">
-                <button
-                  onClick={() => enabled && setActiveTab(tab.id)}
-                  disabled={!enabled}
-                  className={`group flex items-center gap-3 ${enabled ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+              <button
+                key={tab.id}
+                onClick={() => enabled && setActiveTab(tab.id)}
+                disabled={!enabled}
+                aria-current={active ? 'step' : undefined}
+                className={`flex items-center gap-3 text-left bg-white border rounded-da px-4 py-3.5 transition-shadow
+                  ${active ? 'border-brand-fill shadow-halo' : 'border-line'}
+                  ${enabled ? 'cursor-pointer hover:border-brand-200' : 'cursor-not-allowed opacity-60'}`}
+              >
+                <span
+                  className={`w-8 h-8 rounded-xl grid place-items-center text-[13px] font-black flex-none
+                    ${active
+                      ? 'bg-brand-500 text-white'
+                      : done
+                        ? 'bg-brand-50 text-brand-500'
+                        : 'bg-slate-100 text-muted'}`}
                 >
-                  <span
-                    className={`icon-badge w-10 h-10 text-sm font-semibold border transition-all duration-200
-                      ${done
-                        ? 'bg-brand-500 border-brand-500 text-white'
-                        : active
-                          ? 'bg-white border-brand-400 text-brand-600 shadow-card ring-4 ring-brand-50'
-                          : enabled
-                            ? 'bg-white border-gray-200 text-gray-400 group-hover:border-gray-300'
-                            : 'bg-gray-50 border-gray-200 text-gray-300'}`}
-                  >
-                    {done ? <Check className="w-5 h-5" /> : idx + 1}
-                  </span>
-                  <span className="hidden sm:block text-left">
-                    <span className={`block text-sm font-semibold leading-tight
-                      ${active || done ? 'text-gray-900' : 'text-gray-400'}`}>
-                      {tab.label}
-                    </span>
-                    <span className="block text-xs text-gray-400">{tab.hint}</span>
-                  </span>
-                </button>
-                {idx < TABS.length - 1 && (
-                  <div className="flex-1 h-px mx-3 sm:mx-4 bg-gray-200 relative overflow-hidden">
-                    <div
-                      className={`absolute inset-0 bg-brand-500 transition-transform duration-500 origin-left
-                        ${activeIdx > idx || isComplete(tab.id) ? 'scale-x-100' : 'scale-x-0'}`}
-                    />
-                  </div>
-                )}
-              </div>
+                  {done && !active ? <Check className="w-4 h-4" strokeWidth={3} aria-label="terminée" /> : idx + 1}
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold text-gray-900 leading-tight">{tab.label}</span>
+                  <span className="block text-xs text-muted">{tab.hint}</span>
+                </span>
+              </button>
             )
           })}
         </nav>
 
+        {/* ── Bandeau souveraineté (section marine) ── */}
+        <div className="mb-6">
+          <SovereigntyBanner />
+        </div>
+
         {/* ── Panneau actif ──────────────────────── */}
-        <div key={activeTab}>
+        <div key={activeTab} className="max-w-3xl mx-auto">
           {activeTab === 'settings' && (
             <SettingsPanel onConfigured={handleConfigured} />
           )}
@@ -228,7 +265,7 @@ export default function App() {
         </div>
 
         {/* ── Pied de page ───────────────────────── */}
-        <footer className="mt-14 flex items-center justify-center gap-2 text-xs text-gray-400">
+        <footer className="mt-14 flex items-center justify-center gap-2 text-xs text-muted">
           <span>FastAPI + React</span>
           <span className="text-gray-300">·</span>
           <span className="flex items-center gap-1">
@@ -240,16 +277,42 @@ export default function App() {
   )
 }
 
+/**
+ * Pastille de l'espace disponible sur le disque de conversion (TEMP_DIR).
+ * Orange quand le serveur signale `low` (moins de 10 % ou de 50 Go).
+ */
+function DiskPill({ disk }) {
+  const free = formatGo(disk.available_bytes)
+  return (
+    <span
+      className={`pill ${disk.low
+        ? 'bg-amber-50 border-amber-300 text-amber-800'
+        : 'bg-brand-50 border-brand-200 text-brand-600'}`}
+      title={`Disque de conversion : ${free} libres sur ${formatGo(disk.total_bytes)}`}
+      data-testid="disk-pill"
+      data-low={disk.low ? 'true' : 'false'}
+    >
+      <span className={`w-[7px] h-[7px] rounded-full ${disk.low ? 'bg-amber-500' : 'bg-brand-fill'}`} aria-hidden="true" />
+      {/* Sous 640 px, seul le chiffre s'affiche ; le reste reste lu à voix haute.
+          Un seul enfant texte : le `gap` de la pastille ne s'y glisse pas. */}
+      <span>
+        <span className="sr-only sm:not-sr-only">Disque :&nbsp;</span>
+        {free}
+        <span className="sr-only sm:not-sr-only">&nbsp;libres</span>
+      </span>
+    </span>
+  )
+}
+
 /** Petite pastille de statut affichée dans la barre supérieure. */
 function StatusPill({ ok, label }) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border
-        ${ok
-          ? 'bg-brand-50 border-brand-100 text-brand-600'
-          : 'bg-gray-50 border-gray-200 text-gray-400'}`}
+      className={`pill ${ok
+        ? 'bg-brand-50 border-brand-200 text-brand-600'
+        : 'bg-white border-line text-muted'}`}
     >
-      <span className={`w-1.5 h-1.5 rounded-full ${ok ? 'bg-brand-500' : 'bg-gray-300'}`} />
+      <span className={`w-[7px] h-[7px] rounded-full ${ok ? 'bg-brand-fill' : 'bg-gray-300'}`} aria-hidden="true" />
       {label}
     </span>
   )

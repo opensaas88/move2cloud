@@ -16,12 +16,16 @@ const api = axios.create({
 })
 
 // ──────────────────────────────────────────────
-//  Authentification (GitHub OAuth)
+//  Authentification (GitHub OAuth ou comptes locaux)
 // ──────────────────────────────────────────────
 
 /** Indique si la connexion GitHub est activée côté serveur */
 export const getAuthConfig = () =>
   api.get('/auth/config')
+
+/** Connexion par identifiant / mot de passe (comptes locaux du serveur) */
+export const loginLocal = (username, password) =>
+  api.post('/auth/login', { username, password })
 
 /** Récupérer l'utilisateur connecté (401 si non authentifié) */
 export const getCurrentUser = () =>
@@ -33,6 +37,26 @@ export const logout = () =>
 
 /** URL de démarrage de la connexion GitHub (redirection pleine page) */
 export const githubLoginUrl = () => `${API_BASE}/auth/github/login`
+
+// ──────────────────────────────────────────────
+//  Système (volumétrie du disque de conversion)
+// ──────────────────────────────────────────────
+
+/**
+ * Volumétrie du répertoire de travail (TEMP_DIR). Avec `sources`, le serveur
+ * calcule aussi le besoin de ces migrations (`needed_bytes`), avec la règle
+ * de son pré-vol. Paramètres répétés `name=…&size=…` (pas `name[]=`).
+ * @param {Array<{name: string, size: number}>} [sources]
+ */
+export const getSystemStorage = (sources = []) => {
+  const params = new URLSearchParams()
+  for (const s of sources) {
+    params.append('name', s.name)
+    params.append('size', String(s.size))
+  }
+  const query = params.toString()
+  return api.get(`/system/storage${query ? `?${query}` : ''}`)
+}
 
 // ──────────────────────────────────────────────
 //  Settings (Configuration des credentials)

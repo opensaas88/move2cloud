@@ -2,15 +2,42 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Look & feel repris de la page /offre/ de PBSaaS : fond blanc, filets
+ * #e6e9ee, accent vert #047857, titres très gras, police système.
+ * Les tokens sont aussi exposés en variables CSS pour les feuilles qui ne
+ * passent pas par Tailwind (impression de la fiche Windows).
+ */
+:root {
+  --accent: #047857;
+  --accent-dark: #065f46;
+  --accent-fill: #059669;
+  --accent-light: #34d399;
+  --accent-soft: #ecfdf5;
+  --accent-ring: #bbf7d0;
+  --muted: #5b6472;
+  --line: #e6e9ee;
+  --navy: #0f172a;
+  --radius: 14px;
+  --radius-lg: 18px;
+}
+
 /* ── Reset et base ───────────────────────── */
 body {
   @apply text-gray-900 font-sans antialiased;
   min-height: 100vh;
-  background-color: #f3f4f6;
-  background-image:
-    radial-gradient(900px circle at 50% -10%, rgba(16, 185, 129, 0.06), transparent 55%),
-    radial-gradient(700px circle at 100% 0%, rgba(59, 130, 246, 0.05), transparent 50%);
-  background-attachment: fixed;
+  background-color: #fff;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+code {
+  @apply font-mono;
+  font-size: 12px;
+  background: #f1f5f9;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 6px;
 }
 
 /* ── Scrollbar personnalisée ─────────────── */
@@ -28,33 +55,96 @@ body {
   @apply bg-gray-400;
 }
 
-/* ── Input focus ring ────────────────────── */
+/* ── Focus des champs : bordure verte de 2 px, comme /offre/ ── */
 input:focus, select:focus, textarea:focus {
-  @apply outline-none ring-2 ring-brand-500/30 border-brand-500/40;
+  @apply outline-none border-brand-fill ring-1 ring-brand-fill;
+}
+
+/* Focus clavier visible sur les boutons et liens */
+button:focus-visible, a:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--accent-fill);
+  outline-offset: 2px;
 }
 
 /* ── Composants réutilisables ────────────── */
 @layer components {
-  /* Carte blanche au look des maquettes */
+  /* Carte blanche : filet clair, rayon 18 px, ombre douce */
   .card {
-    @apply bg-white border border-gray-100 rounded-2xl shadow-card;
+    @apply bg-white border border-line rounded-2xl shadow-card;
   }
 
-  /* Badge d'icône arrondi avec teinte douce */
+  /* Badge d'icône carré arrondi (10 px), comme le logo de /offre/ */
   .icon-badge {
-    @apply flex items-center justify-center rounded-2xl;
+    @apply flex items-center justify-center rounded-xl;
   }
 
-  /* Champ de saisie clair */
+  /* Champ de saisie : fond blanc, bordure #d5dae1, rayon 10 px */
   .input-field {
-    @apply w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl
-           text-sm text-gray-900 placeholder-gray-400 transition-all duration-200
-           hover:border-gray-300 focus:bg-white;
+    @apply w-full px-3 py-2 bg-white border border-surface-300 rounded-xl
+           text-[13px] text-gray-900 placeholder-gray-400 transition-colors duration-150
+           hover:border-gray-400;
+    min-height: 38px;
   }
 
-  /* Libellé de champ */
+  /* Libellé de champ : 12 px gras, gris « muted » */
   .field-label {
-    @apply block text-[11px] font-semibold text-gray-500 uppercase tracking-wider;
+    @apply block text-xs font-bold text-muted;
+  }
+
+  /* Sur-titre de section (« Étape 3 », « Assistant ») */
+  .eyebrow {
+    @apply text-[11px] font-extrabold uppercase tracking-[0.1em] text-brand-500;
+  }
+
+  /* Boutons de la DA */
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 h-[38px] px-4 rounded-xl
+           text-[13.5px] font-extrabold border border-transparent transition-colors
+           disabled:opacity-40 disabled:cursor-not-allowed;
+  }
+  .btn-primary {
+    @apply bg-brand-500 text-white shadow-cta hover:bg-brand-600;
+  }
+  .btn-secondary {
+    @apply bg-white border-line text-gray-900 hover:border-brand-fill hover:text-brand-500;
+  }
+
+  /* Pastille de statut (en-tête) */
+  .pill {
+    @apply inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full border;
+  }
+
+  /* Carte « Disque de conversion » (maquette connexion-locale-volumetrie) */
+  .gauge-need {
+    background: repeating-linear-gradient(45deg, #059669, #059669 6px, #34d399 6px, #34d399 12px);
+  }
+  .legend-dot::before {
+    content: "";
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    margin-right: 6px;
+    vertical-align: -1px;
+    background: var(--c);
+  }
+  .rows {
+    @apply border border-line rounded-xl overflow-hidden;
+  }
+  .rows > div {
+    @apply flex justify-between gap-3 px-3 py-2.5 text-[13px] border-t border-line;
+  }
+  .rows > div:first-child {
+    @apply border-t-0;
+  }
+  .rows dt {
+    @apply text-muted;
+  }
+  .rows dd {
+    @apply text-right text-gray-900 min-w-0;
+  }
+  .rows dd b {
+    @apply whitespace-nowrap;
   }
 }
 
@@ -75,4 +165,8 @@ input:focus, select:focus, textarea:focus {
 
 .animate-fade-in {
   animation: fadeIn 0.3s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-slide-up, .animate-fade-in { animation: none; }
 }

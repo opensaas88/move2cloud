@@ -71,7 +71,8 @@ les efface.
 | `GITHUB_CLIENT_SECRET` | voir mise en garde | vide | **Secret** de l'OAuth App GitHub | `backend/app/config.py:64` |
 | `GITHUB_REDIRECT_URI` | non | dérivée de la requête | URL de callback forcée | `backend/app/config.py:66` |
 | `GITHUB_ALLOWED_LOGINS` | **oui si OAuth actif** | vide = **tout compte GitHub** | Logins GitHub autorisés (CSV) | `backend/app/config.py:68` |
-| `SESSION_SECRET` | **oui si OAuth actif** | valeur de développement connue | **Secret** de signature des cookies de session (≥ 32 caractères) | `backend/app/config.py:70` |
+| `LOCAL_USERS_FILE` | non | vide (désactivé) | Fichier JSON des comptes locaux identifiant / mot de passe (voir « Comptes locaux ») | `backend/app/config.py` |
+| `SESSION_SECRET` | **oui si OAuth ou comptes locaux** | valeur de développement connue | **Secret** de signature des cookies de session (≥ 32 caractères) | `backend/app/config.py:70` |
 | `FRONTEND_URL` | non | `/` | Redirection après connexion | `backend/app/config.py:72` |
 | `CORS_ORIGINS` | en production | origines `localhost`, `127.0.0.1` et `frontend`, ports 3000 et 5173 | Origines autorisées (backend et bucket), CSV | `backend/app/config.py:142` |
 
@@ -85,9 +86,10 @@ les efface.
 > `GITHUB_ALLOWED_LOGINS` vide, n'importe quel compte GitHub se connecte
 > (`backend/app/routers/auth.py:133-136`). Toujours renseigner cette liste.
 
-> **Mise en garde — `SESSION_SECRET`.** La valeur par défaut est publique (dans le code,
-> `backend/app/config.py:70`, et dans `backend/.env.example`) : avec elle, un cookie de session
-> se forge. Générer une valeur aléatoire propre à chaque instance. Le cookie est émis sans
+> **Mise en garde — `SESSION_SECRET`.** La valeur par défaut du code est publique : avec elle, un
+> cookie de session se forge. Le démarrage est donc **refusé** si GitHub ou des comptes locaux sont
+> configurés et que `SESSION_SECRET` est vide, trop court ou garde cette valeur
+> (`backend/app/auth_policy.py`). Générer une valeur aléatoire propre à chaque instance. Le cookie est émis sans
 > l'attribut `Secure` (`backend/app/main.py:122`) : servir l'application en HTTPS.
 
 > **Mise en garde — `?token=`.** Le jeton d'API est aussi accepté en paramètre d'URL
@@ -458,6 +460,32 @@ automatiquement au changement de profil).
 > opérations suivantes vers les credentials du client concerné. Voir la roadmap
 > ([IMPROVEMENTS.md](IMPROVEMENTS.md)) pour l'isolation stricte par tâche.
 
+### Volumétrie du disque de conversion
+
+Chaque migration télécharge la source dans `TEMP_DIR` puis y écrit le QCOW2 :
+le serveur refuse de la lancer si l'espace libre est inférieur à **2,5 fois** la
+taille de la source (davantage pour une archive OVA ou vzdump, dont le disque
+est extrait). L'écran **Conversion** montre cette règle **avant** le lancement :
+
+- la carte **« Disque de conversion »** affiche l'espace libre et le total, une
+  jauge (occupé, conversions en cours, besoin de la migration choisie), la
+  source sélectionnée et sa taille, le besoin estimé et l'espace libre après la
+  migration, puis le verdict « Assez d'espace » ou « Espace insuffisant ». Dans
+  ce dernier cas, le bouton de lancement est désactivé ; le contrôle du serveur
+  reste la vraie garde. Si la taille de la source n'est pas connue de l'écran
+  (clé saisie à la main, absente de la liste), un texte neutre remplace le verdict ;
+- une **pastille « Disque : N Go libres »** dans l'en-tête, orange sous 10 %
+  libres ou sous 50 Go, rafraîchie toutes les 60 s, à chaque changement d'étape
+  et au retour sur l'onglet.
+
+« Libre » s'entend **après** l'espace encore réservé par les conversions en
+cours (réservation du pré-vol moins ce qui est déjà écrit dans leur répertoire
+de travail). Ces réservations vivent en mémoire, comme le registre des tâches.
+Source : `GET /api/system/storage` (`backend/app/routers/system.py`), protégée
+comme les autres routes `/api/*` ; le facteur 2,5 est la constante
+`DISK_SPACE_FACTOR` de `backend/app/services/conversion_service.py`, partagée
+avec le contrôle du pré-vol.
+
 ### Intégrité & rapport de migration
 
 - **Empreintes SHA-256** calculées sur le **fichier source** (VMDK/QCOW2, après téléchargement) et
@@ -486,7 +514,8 @@ le pipeline.
 | Méthode | Endpoint | Description |
 |---------|----------|-------------|
 | `GET`  | `/health` | Healthcheck |
-| `GET`  | `/api/auth/config` | Indique si la connexion GitHub est activée |
+| `GET`  | `/api/auth/config` | Méthodes de connexion activées (`github_enabled`, `local_enabled`) |
+| `POST` | `/api/auth/login` | Connexion par identifiant / mot de passe (comptes locaux) |
 | `GET`  | `/api/auth/github/login` | Démarrer la connexion GitHub (OAuth) |
 | `GET`  | `/api/auth/github/callback` | Callback OAuth GitHub |
 | `GET`  | `/api/auth/me` | Utilisateur connecté |
@@ -522,14 +551,15 @@ le pipeline.
 | `GET`  | `/api/conversion/tasks/{id}/report` | Rapport de migration (HTML imprimable / PDF) |
 | `GET`  | `/api/conversion/tasks` | Lister toutes les tâches |
 | `GET`  | `/api/conversion/flavors` | Lister les flavors OVHcloud (Nova) |
+| `GET`  | `/api/system/storage` | Volumétrie de `TEMP_DIR` (total, occupé, libre, réservé par les conversions en cours) ; avec `?name=…&size=…`, besoin estimé de ces sources |
 
 ---
 
 ## Authentification (obligatoire)
 
 L'application **refuse de démarrer** si aucune authentification n'est
-configurée : il faut un jeton d'API (`API_TOKEN`), l'OAuth GitHub décrite
-ci-dessous, ou les deux. Le message d'erreur au démarrage rappelle les
+configurée : il faut un jeton d'API (`API_TOKEN`), l'OAuth GitHub ou des
+comptes locaux (`LOCAL_USERS_FILE`), décrits ci-dessous, seuls ou combinés. Le message d'erreur au démarrage rappelle les
 variables attendues. Quand l'OAuth est activée, la liste blanche
 `GITHUB_ALLOWED_LOGINS` est **obligatoire** : sans elle, le démarrage échoue
 aussi (sinon tout compte GitHub pourrait se connecter).
@@ -558,6 +588,79 @@ lorsque l'OAuth est configurée.
 Une fois activé, toutes les routes `/api/*` (hors `/api/auth/*`) exigent une
 session GitHub valide. Le **jeton d'API** (`API_TOKEN` → en-tête `X-API-Token`)
 reste accepté en parallèle pour les accès programmatiques.
+
+### Comptes locaux (identifiant / mot de passe)
+
+Pour les opérateurs sans compte GitHub, l'écran de connexion propose aussi un
+formulaire **Identifiant / Mot de passe**. Il n'y a **pas d'inscription** : les
+comptes sont déclarés côté serveur, dans un fichier JSON désigné par
+`LOCAL_USERS_FILE`. Si GitHub n'est pas configuré, seul ce formulaire s'affiche.
+
+1. Fabriquer l'empreinte du mot de passe (12 caractères minimum ; saisie
+   masquée et confirmée dans un terminal, sinon première ligne de l'entrée
+   standard) :
+
+   ```bash
+   cd backend && python -m app.hash_password
+   # ou, image déjà construite :
+   docker compose run --rm --no-deps backend python -m app.hash_password
+   ```
+
+   Le résultat ressemble à `scrypt$32768$8$1$<sel>$<empreinte>` : scrypt de la
+   bibliothèque standard, sel aléatoire, paramètres inclus dans l'empreinte.
+
+2. Écrire le fichier, **hors suivi git** (par exemple `./secrets/local_users.json` :
+   le dossier `secrets/` est ignoré par `.gitignore`) :
+
+   ```json
+   [
+     {"username": "operateur1", "passwordHash": "scrypt$32768$8$1$…$…"},
+     {"username": "operateur2", "passwordHash": "scrypt$32768$8$1$…$…"}
+   ]
+   ```
+
+3. Le monter en **secret Docker** et pointer la variable dessus, dans
+   `docker-compose.yml` :
+
+   ```yaml
+   services:
+     backend:
+       environment:
+         - LOCAL_USERS_FILE=/run/secrets/local_users.json
+       secrets:
+         - local_users.json
+
+   secrets:
+     local_users.json:
+       file: ./secrets/local_users.json
+   ```
+
+   Avec Compose sans Swarm, le fichier est monté tel quel : il doit être lisible
+   par l'utilisateur du conteneur (`appuser`, uid 10001, `backend/Dockerfile`).
+   Sinon la connexion locale reste désactivée et le journal dit « illisible ».
+
+Comportement :
+
+- Le fichier est **relu quand il change** : ajouter un compte ne demande pas de
+  redémarrage, et **retirer une ligne coupe l'accès** du compte à sa requête
+  suivante, même si son cookie de session est encore valide.
+- Un fichier absent, illisible, mal formé ou sans compte valide **désactive** la
+  connexion locale, avec un message dans les journaux qui ne cite jamais son
+  contenu. Une entrée invalide est ignorée (journal : « entrée n°… ignorée »),
+  les autres restent utilisables.
+- Une session locale donne **les mêmes droits** qu'une session GitHub autorisée.
+  `GET /api/auth/me` renvoie `{"login", "name", "avatar_url": null, "provider": "local"}`.
+- Identifiant inconnu et mauvais mot de passe reçoivent la **même réponse 401** ;
+  pour un identifiant inconnu, un scrypt factice est calculé pour que le temps de
+  réponse ne révèle pas si le compte existe.
+- **5 échecs en 15 minutes**, par identifiant **ou** par adresse IP, bloquent la
+  connexion (429 et en-tête `Retry-After`), même avec le bon mot de passe.
+  Les compteurs sont **en mémoire, par processus** : ils repartent de zéro au
+  redémarrage et ne sont pas partagés entre plusieurs workers uvicorn.
+  Derrière un reverse proxy, lancer uvicorn avec `--proxy-headers
+  --forwarded-allow-ips=<ip du proxy>`, sinon tous les utilisateurs partagent
+  l'adresse du proxy et cinq échecs bloquent tout le monde.
+- `SESSION_SECRET` signe aussi ces sessions : le changer en production.
 
 ---
 

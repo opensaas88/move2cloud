@@ -162,15 +162,20 @@ def _update_task(task_id: str, **kwargs):
         )
 
 
+#: Marge d'espace disque exigée au lancement : source + QCOW2 de sortie, plus
+#: une réserve. Lue aussi par `GET /api/system/storage` (routers/system.py) :
+#: l'écran prévient avec la même règle que le contrôle du serveur.
+DISK_SPACE_FACTOR = 2.5
+
+
 def _check_disk_space(required_bytes: int, path: str = TEMP_DIR) -> bool:
     """
-    Vérifie qu'il y a assez d'espace disque disponible.
-    On a besoin d'environ 2x la taille du fichier (source + QCOW2).
+    Vérifie qu'il y a assez d'espace disque disponible : la taille de
+    référence × `DISK_SPACE_FACTOR` (source + QCOW2 + marge).
     """
     stat = shutil.disk_usage(path)
     available = stat.free
-    # Marge de sécurité : 2.5x la taille requise (source + QCOW2)
-    needed = required_bytes * 2.5
+    needed = required_bytes * DISK_SPACE_FACTOR
     if available < needed:
         logger.warning(
             f"Espace disque insuffisant : {available} disponible, "
@@ -423,12 +428,103 @@ def inspect_remote_header(s3_key: str, source_format: SourceFormat, s3_creds=Non
 _ARCHIVE_SPACE_FACTOR = {SourceFormat.OVA: 1.6, SourceFormat.VZDUMP: 2.5}
 
 
+def _reference_size(filename: str, source_format: SourceFormat, size: int) -> int:
+    """Taille de référence (avant `DISK_SPACE_FACTOR`) d'une source de `size` octets."""
+    factor = _ARCHIVE_SPACE_FACTOR.get(source_format, 1)
+    if source_format == SourceFormat.VZDUMP and not archive_extraction.vma_compression(filename):
+        factor = _ARCHIVE_SPACE_FACTOR[SourceFormat.OVA]
+    return int(size * factor)
+
+
 def _space_needed(ctx: "_PipelineContext") -> int:
     """Taille de référence pour la vérification d'espace disque (cf. `_check_disk_space`)."""
-    factor = _ARCHIVE_SPACE_FACTOR.get(ctx.source_format, 1)
-    if ctx.source_format == SourceFormat.VZDUMP and not archive_extraction.vma_compression(ctx.filename):
-        factor = _ARCHIVE_SPACE_FACTOR[SourceFormat.OVA]
-    return int(ctx.expected_size * factor)
+    return _reference_size(ctx.filename, ctx.source_format, ctx.expected_size)
+
+
+def required_disk_bytes(filename: str, size: int) -> int:
+    """
+    Espace que le pré-vol exigera pour migrer `filename` (objet de `size` octets) :
+    archive éventuelle + disque extrait, × `DISK_SPACE_FACTOR`.
+
+    Raises:
+        ValueError: extension non supportée.
+
+    Example:
+        >>> required_disk_bytes("srv.vmdk", 10)
+        25
+    """
+    name = os.path.basename(filename)
+    reference = _reference_size(name, source_format_from_filename(name), size)
+    return int(reference * DISK_SPACE_FACTOR)
+
+
+# ──────────────────────────────────────────────
+#  Espace réservé par les conversions en cours
+# ──────────────────────────────────────────────
+# task_id → (octets réservés au pré-vol, répertoire de travail). Posé quand
+# le pré-vol a validé l'espace, retiré dans le `finally` du pipeline. En
+# mémoire, comme le registre des tâches.
+_disk_reservations: dict[str, tuple[int, str]] = {}
+
+
+def _reserve_disk(task_id: str, reserved_bytes: int, work_dir: str) -> None:
+    _disk_reservations[task_id] = (int(reserved_bytes), work_dir)
+
+
+def _release_disk(task_id: str) -> None:
+    _disk_reservations.pop(task_id, None)
+
+
+def _dir_allocated_bytes(path: str) -> int:
+    """Octets réellement alloués sous `path` (blocs : les QCOW2 sont creux)."""
+    total = 0
+    try:
+        with os.scandir(path) as entries:
+            for entry in entries:
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        total += _dir_allocated_bytes(entry.path)
+                    elif entry.is_file(follow_symlinks=False):
+                        st = entry.stat(follow_symlinks=False)
+                        blocks = getattr(st, "st_blocks", None)  # absent sous Windows
+                        total += blocks * 512 if blocks is not None else st.st_size
+                except OSError:
+                    continue
+    except OSError:
+        return 0
+    return total
+
+
+#: États d'une tâche qui occupe (ou va occuper) le disque de travail.
+_DISK_ACTIVE_STATUSES = {TaskStatus.DOWNLOADING, TaskStatus.CONVERTING, TaskStatus.UPLOADING_GLANCE}
+
+
+def running_disk_usage() -> dict:
+    """
+    Estimation de l'espace que les conversions en cours vont encore consommer.
+
+    Pour chaque tâche passée par le pré-vol : réservation (taille de
+    référence × facteur) moins ce qui est déjà écrit dans son répertoire de
+    travail — ce déjà-écrit figure dans l'espace « occupé » du disque, il ne
+    faut pas le compter deux fois.
+
+    Returns:
+        dict: `running_bytes` (int), `running_tasks` (tâches estimées),
+        `running_unestimated` (tâches actives sans taille connue : objet S3
+        sans Content-Length, ou pré-vol pas encore fait).
+    """
+    remaining = 0
+    for reserved, work_dir in list(_disk_reservations.values()):
+        remaining += max(0, reserved - _dir_allocated_bytes(work_dir))
+    unestimated = sum(
+        1 for task_id, task in list(_tasks.items())
+        if task.status in _DISK_ACTIVE_STATUSES and task_id not in _disk_reservations
+    )
+    return {
+        "running_bytes": remaining,
+        "running_tasks": len(_disk_reservations),
+        "running_unestimated": unestimated,
+    }
 
 
 def preflight_image(s3_key: str, s3_creds=None) -> dict:
@@ -475,8 +571,10 @@ async def _step_preflight(ctx: _PipelineContext) -> None:
         raise RuntimeError(
             f"Espace disque insuffisant pour la conversion. "
             f"Fichier : {ctx.expected_size // (1024*1024)} Mo, "
-            f"espace nécessaire : ~{int(needed * 2.5) // (1024*1024)} Mo"
+            f"espace nécessaire : ~{int(needed * DISK_SPACE_FACTOR) // (1024*1024)} Mo"
         )
+    if ctx.expected_size:
+        _reserve_disk(ctx.task_id, int(needed * DISK_SPACE_FACTOR), ctx.work_dir)
 
     _update_task(ctx.task_id, progress=3,
                  message=f"Contrôle de la signature {ctx.source_format.value.upper()}…")
@@ -885,6 +983,7 @@ async def _execute_pipeline(task_id: str, s3_key: str, image_name: str, **option
                      message="Échec de la conversion.", error=str(e))
 
     finally:
+        _release_disk(task_id)
         # Nettoyage systématique des fichiers temporaires
         _cleanup_files(ctx.source_path, ctx.qcow2_path)
         # Sorties virt-v2v (disque préparé, description, journal)

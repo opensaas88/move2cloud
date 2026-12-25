@@ -15,13 +15,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
+from app import local_accounts
 from app.auth_policy import NO_AUTH_MESSAGE, check_auth_configuration
 from app.config import config_store
 from app.config import settings as app_settings
 from app.logging_config import setup_logging
 from app.models.schemas import HealthResponse
 from app.profile_session import session_profile
-from app.routers import auth, conversion, s3, settings
+from app.routers import auth, conversion, s3, settings, system
 
 # ──────────────────────────────────────────────
 #  Configuration du logging (texte ou JSON structuré)
@@ -76,11 +77,23 @@ app.add_middleware(
 )
 
 # ──────────────────────────────────────────────
-#  Authentification (jeton d'API et/ou session GitHub)
+#  Authentification (jeton d'API et/ou session GitHub ou locale)
 # ──────────────────────────────────────────────
 # Les routes /api/auth/* (login, callback, me, config) restent toujours
 # accessibles ; les autres /api/* exigent une authentification (SEC-07).
 _PUBLIC_API_PREFIX = "/api/auth/"
+
+
+def _session_is_valid(user, oauth: bool, local: bool) -> bool:
+    """Vrai si la session porte un utilisateur dont la méthode de connexion est active."""
+    if not isinstance(user, dict) or not user.get("login"):
+        return False
+    if user.get("provider") == "local":
+        return local and local_accounts.account_exists(
+            app_settings.local_users_file, user["login"]
+        )
+    # Sessions GitHub (y compris celles ouvertes avant l'ajout de `provider`).
+    return oauth
 
 
 @app.middleware("http")
@@ -97,6 +110,7 @@ async def auth_guard(request: Request, call_next):
 
     token = app_settings.api_token
     oauth = app_settings.github_oauth_enabled
+    local = app_settings.local_login_enabled
 
     # 1) Jeton d'API (accès programmatique / CLI) — en-tête ou ?token=
     if token:
@@ -104,12 +118,15 @@ async def auth_guard(request: Request, call_next):
         if provided == token:
             return await call_next(request)
 
-    # 2) Session GitHub (navigateur)
-    if oauth and request.session.get("user"):
+    # 2) Session navigateur, GitHub ou compte local : mêmes droits. Une session
+    #    n'est reçue que si sa méthode est encore activée ; une session locale,
+    #    que si son compte figure encore dans LOCAL_USERS_FILE (retirer une
+    #    ligne du fichier coupe l'accès sans attendre l'expiration du cookie).
+    if _session_is_valid(request.session.get("user"), oauth, local):
         return await call_next(request)
 
     # 3) Refus si une auth est exigée
-    if token or oauth:
+    if token or oauth or local:
         return JSONResponse(
             status_code=401,
             content={"detail": "Authentification requise."},
@@ -168,6 +185,7 @@ app.include_router(auth.router)
 app.include_router(settings.router)
 app.include_router(s3.router)
 app.include_router(conversion.router)
+app.include_router(system.router)
 
 
 # ──────────────────────────────────────────────

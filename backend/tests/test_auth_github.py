@@ -175,3 +175,28 @@ def test_callback_refuses_when_allowlist_empty(client, monkeypatch):
         assert client.get("/api/auth/me").status_code == 401
     finally:
         _disable_oauth()
+
+
+def test_callback_starts_a_fresh_session(monkeypatch):
+    """
+    Fixation de session : ce que la session contenait avant la connexion ne
+    doit pas survivre au callback (avant, seul `oauth_state` était retiré).
+    """
+    import asyncio
+
+    from starlette.requests import Request
+
+    _enable_oauth()
+    monkeypatch.setattr(auth_router.httpx, "AsyncClient", _FakeHttpClient)
+    monkeypatch.setattr(settings, "github_allowed_logins", ["octocat"])
+    monkeypatch.setattr(auth_router, "_redirect_uri", lambda request: "http://test/api/auth/github/callback")
+    try:
+        session = {"oauth_state": "st", "intrus": "posé avant la connexion", "active_profile": "autre-client"}
+        request = Request({"type": "http", "method": "GET", "path": "/", "headers": [],
+                           "query_string": b"", "session": session,
+                           "server": ("test", 80), "scheme": "http", "root_path": ""})
+        asyncio.run(auth_router.github_callback(request, code="ok", state="st"))
+        assert set(session) == {"user"}
+        assert session["user"]["login"] == "octocat"
+    finally:
+        _disable_oauth()

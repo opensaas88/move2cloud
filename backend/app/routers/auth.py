@@ -6,10 +6,14 @@ Flux :
   2. GET  /api/auth/github/callback → échange le code, ouvre une session, redirige
   3. GET  /api/auth/me              → retourne l'utilisateur connecté (ou 401)
   4. POST /api/auth/logout          → ferme la session
-  5. GET  /api/auth/config          → indique si l'OAuth est activé (pour l'UI)
+  5. GET  /api/auth/config          → méthodes de connexion activées (pour l'UI)
+  6. POST /api/auth/login           → connexion par identifiant / mot de passe
 
 La session est stockée dans un cookie signé (Starlette SessionMiddleware).
-Activé uniquement si GITHUB_CLIENT_ID + GITHUB_CLIENT_SECRET sont configurés.
+GitHub est activé si GITHUB_CLIENT_ID + GITHUB_CLIENT_SECRET sont configurés ;
+les comptes locaux si LOCAL_USERS_FILE contient au moins un compte valide
+(cf. app/local_accounts.py). Les deux ouvrent une session de même forme :
+`{login, name, avatar_url, provider}`.
 """
 
 import logging
@@ -18,8 +22,10 @@ from urllib.parse import urlencode
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
 
+from app import local_accounts
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -45,13 +51,96 @@ def _redirect_uri(request: Request) -> str:
     return str(request.url_for("github_callback"))
 
 
-@router.get("/config", summary="État de l'authentification GitHub")
+@router.get("/config", summary="Méthodes de connexion disponibles")
 async def auth_config():
-    """Indique au frontend si la connexion GitHub est disponible."""
+    """Indique au frontend si la connexion GitHub et/ou locale est disponible."""
     return {
         "github_enabled": settings.github_oauth_enabled,
         "login_url": "/api/auth/github/login" if settings.github_oauth_enabled else None,
+        "local_enabled": settings.local_login_enabled,
     }
+
+
+# ──────────────────────────────────────────────
+#  Connexion locale (identifiant / mot de passe)
+# ──────────────────────────────────────────────
+#: Même message pour un identifiant inconnu et un mauvais mot de passe.
+_BAD_CREDENTIALS = "Identifiant ou mot de passe incorrect."
+
+
+class LocalLoginRequest(BaseModel):
+    """Corps de `POST /api/auth/login`. Bornes larges, mais bornes."""
+
+    username: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=1, max_length=1024)
+
+
+def _limiter_keys(request: Request, username: str) -> list[str]:
+    """Clés de comptage des échecs : l'identifiant (casse ignorée) et l'IP."""
+    ip = request.client.host if request.client else "inconnue"
+    return [f"user:{username.strip().lower()}", f"ip:{ip}"]
+
+
+def _too_many_attempts(retry_after: int) -> JSONResponse:
+    minutes = max(1, -(-retry_after // 60))
+    return JSONResponse(
+        status_code=429,
+        content={"detail": (
+            "Trop de tentatives de connexion échouées. "
+            f"Réessayez dans {minutes} minute{'s' if minutes > 1 else ''}."
+        )},
+        headers={"Retry-After": str(retry_after)},
+    )
+
+
+@router.post("/login", summary="Connexion par identifiant / mot de passe")
+def local_login(body: LocalLoginRequest, request: Request):
+    """
+    Ouvre une session pour un compte déclaré dans LOCAL_USERS_FILE.
+
+    - 404 si la connexion locale n'est pas activée ;
+    - 429 après 5 échecs en 15 minutes pour cet identifiant **ou** cette IP
+      (même avec le bon mot de passe : sinon la limite ne freine rien) ;
+    - 401, avec le même message, pour un identifiant inconnu ou un mauvais
+      mot de passe ; un scrypt factice est calculé pour un inconnu afin que
+      le temps de réponse ne trahisse pas l'existence du compte.
+
+    Fonction synchrone à dessein : FastAPI l'exécute dans un thread, et les
+    ~50 ms de scrypt ne bloquent pas la boucle d'événements (SSE, uploads).
+    """
+    path = settings.local_users_file
+    if not local_accounts.local_login_enabled(path):
+        raise HTTPException(
+            status_code=404,
+            detail="La connexion par identifiant n'est pas configurée sur ce serveur.",
+        )
+
+    keys = _limiter_keys(request, body.username)
+    wait = local_accounts.limiter.retry_after(keys)
+    if wait:
+        logger.warning("Connexion locale bloquée (trop d'échecs) depuis %s.", keys[1][3:])
+        return _too_many_attempts(wait)
+
+    if not local_accounts.authenticate(path, body.username, body.password):
+        local_accounts.limiter.record_failure(keys)
+        # Pas d'identifiant dans le journal : il peut s'agir d'un mot de passe
+        # tapé dans le mauvais champ.
+        logger.warning("Échec de connexion locale depuis %s.", keys[1][3:])
+        raise HTTPException(status_code=401, detail=_BAD_CREDENTIALS)
+
+    local_accounts.limiter.reset(keys[:1])
+    # Anti-fixation : la session d'avant (profil choisi, état OAuth…) est
+    # vidée avant d'y écrire l'utilisateur. Le cookie étant la session
+    # elle-même (signée), son contenu — donc sa valeur — change entièrement.
+    request.session.clear()
+    request.session["user"] = {
+        "login": body.username,
+        "name": body.username,
+        "avatar_url": None,
+        "provider": "local",
+    }
+    logger.info("Connexion locale réussie : %s", body.username)
+    return request.session["user"]
 
 
 @router.get("/me", summary="Utilisateur connecté")
@@ -137,11 +226,16 @@ async def github_callback(request: Request, code: str = "", state: str = ""):
         logger.warning(f"Connexion GitHub refusée pour '{login}' (hors liste blanche).")
         raise HTTPException(status_code=403, detail=f"Compte '{login}' non autorisé.")
 
+    # Session neuve à la connexion : rien de ce qu'elle contenait avant
+    # l'authentification (posé par un tiers, ou une session précédente) ne
+    # doit survivre — même règle que la connexion locale.
+    request.session.clear()
     request.session["user"] = {
         "login": login,
         "name": gh_user.get("name"),
         "avatar_url": gh_user.get("avatar_url"),
         "html_url": gh_user.get("html_url"),
+        "provider": "github",
     }
     logger.info(f"Connexion GitHub réussie : {login}")
     return RedirectResponse(settings.frontend_url)

@@ -75,6 +75,11 @@ class Settings(BaseSettings):
     # Liste blanche des logins GitHub autorisés (CSV). Obligatoire dès que
     # l'OAuth est activé (SEC-07) : vide, aucun compte n'est accepté.
     github_allowed_logins: Annotated[list[str], NoDecode] = []
+    # ── Comptes locaux (identifiant / mot de passe, sans GitHub) ──
+    # Chemin d'un fichier JSON `[{"username": …, "passwordHash": …}]` dont les
+    # empreintes viennent de `python -m app.hash_password`. Vide, absent ou
+    # invalide = connexion locale désactivée (cf. app/local_accounts.py).
+    local_users_file: str = ""
     # Clé de signature des cookies de session. À DÉFINIR en production.
     session_secret: str = "dev-only-change-me-please-32chars-min"
     # URL de redirection du frontend après connexion réussie.
@@ -178,6 +183,14 @@ class Settings(BaseSettings):
     def github_oauth_enabled(self) -> bool:
         """Vrai si l'authentification GitHub est configurée."""
         return bool(self.github_client_id and self.github_client_secret)
+
+    @property
+    def local_login_enabled(self) -> bool:
+        """Vrai si LOCAL_USERS_FILE désigne un fichier contenant au moins un compte valide."""
+        # Import local : app.local_accounts ne dépend pas de la configuration.
+        from app.local_accounts import local_login_enabled
+
+        return local_login_enabled(self.local_users_file)
 
 
 settings = Settings()

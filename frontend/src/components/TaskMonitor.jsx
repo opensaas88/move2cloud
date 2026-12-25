@@ -25,6 +25,9 @@ import {
   CHECK_LEVELS, FORMAT_LABELS, PLATFORMS, guestPreparationOutcome, stripDiskExtension, summarizeChecks,
 } from '../utils/disk'
 import BucketBrowser from './BucketBrowser'
+import WindowsSheet from './WindowsSheet'
+import StorageCard, { diskVerdict, useDiskStorage } from './StorageCard'
+import { selectedSources } from '../utils/storage'
 
 const TERMINAL = ['completed', 'failed']
 
@@ -76,6 +79,14 @@ export default function TaskMonitor({ uploadedFile }) {
   const [selectedKeys, setSelectedKeys] = useState([]) // clés S3 cochées
   const [browseSelection, setBrowseSelection] = useState([]) // images choisies dans l'explorateur
   const [imageSuffix, setImageSuffix] = useState('-migrated')
+
+  // ── Disque de conversion ───────────────────
+  // Sources choisies (taille connue par la liste S3, l'upload ou l'explorateur)
+  // et volumétrie de TEMP_DIR ; « insuffisant » désactive les boutons de
+  // lancement. Le contrôle du serveur au pré-vol reste la vraie garde.
+  const sources = selectedSources({ mode, selectedKey, selectedKeys, browseSelection, s3Objects, uploadedFile })
+  const disk = useDiskStorage(sources)
+  const diskBlocked = diskVerdict(disk, sources).status === 'insufficient'
   const listPollRef = useRef(null)                  // interval de polling global (lot)
 
   // Pré-remplir avec le fichier uploadé
@@ -192,7 +203,7 @@ export default function TaskMonitor({ uploadedFile }) {
 
   // ── Lancer la conversion ──────────────────
   const handleStartConversion = async () => {
-    if (!selectedKey || !imageName) return
+    if (!selectedKey || !imageName || diskBlocked) return
     setLaunching(true)
 
     try {
@@ -204,6 +215,7 @@ export default function TaskMonitor({ uploadedFile }) {
       console.error('Erreur lancement conversion :', err)
     } finally {
       setLaunching(false)
+      disk.refresh() // l'espace réservé par la nouvelle tâche
     }
   }
 
@@ -264,24 +276,26 @@ export default function TaskMonitor({ uploadedFile }) {
   }
 
   const handleBatchConversion = async () => {
-    if (selectedKeys.length === 0) return
+    if (selectedKeys.length === 0 || diskBlocked) return
     setLaunching(true)
     try {
       await launchMany(selectedKeys.map(key => ({ key })))
       setSelectedKeys([])
     } finally {
       setLaunching(false)
+      disk.refresh()
     }
   }
 
   const handleBrowseConversion = async () => {
-    if (browseSelection.length === 0) return
+    if (browseSelection.length === 0 || diskBlocked) return
     setLaunching(true)
     try {
       await launchMany(browseSelection)
       setBrowseSelection([])
     } finally {
       setLaunching(false)
+      disk.refresh()
     }
   }
 
@@ -426,6 +440,43 @@ export default function TaskMonitor({ uploadedFile }) {
     )
   }
 
+  // ── Fiche Windows ─────────────────────────
+  // Clé de la checklist : l'image visée (clé S3, sinon nom d'image) ; pour
+  // un lot de plusieurs images, la liste triée des clés.
+  const windowsTarget = (() => {
+    const fileOf = (k) => k.split('/').pop()
+    if (mode === 'single') {
+      const key = selectedKey || imageName
+      return { key, label: key ? fileOf(key) : 'Aucune image choisie' }
+    }
+    const keys = mode === 'batch'
+      ? selectedKeys
+      : browseSelection.map(i => (i.bucket ? `${i.bucket}/${i.key}` : i.key))
+    if (keys.length === 0) return { key: '', label: 'Aucune image choisie' }
+    if (keys.length === 1) return { key: keys[0], label: fileOf(keys[0]) }
+    return { key: `lot:${[...keys].sort().join('|')}`, label: `Lot de ${keys.length} images` }
+  })()
+
+  /** Reporte les réglages recommandés par l'assistant dans le formulaire. */
+  const applyWindowsSettings = ({ diskBus: bus, guestPreparation: prep, firmware: fw }) => {
+    setDiskBus(bus)
+    setGuestPreparation(prep)
+    setFirmware(fw)
+  }
+
+  const windowsSheet = osType === 'windows' && (
+    <WindowsSheet
+      imageKey={windowsTarget.key}
+      imageLabel={windowsTarget.label}
+      osType={osType}
+      diskBus={diskBus}
+      firmware={firmware}
+      guestPreparation={guestPreparation}
+      caps={v2vCaps}
+      onApply={applyWindowsSettings}
+    />
+  )
+
   // Options communes aux modes « lot » et « explorateur »
   const batchOptions = (
     <div className="grid grid-cols-2 gap-3.5">
@@ -451,6 +502,7 @@ export default function TaskMonitor({ uploadedFile }) {
         <GuestPreparationSelect value={guestPreparation} onChange={setGuestPreparation}
           osType={osType} caps={v2vCaps} />
       </div>
+      {windowsSheet}
       <div className="space-y-1.5">
         <label className="field-label">RAM min (Mo)</label>
         <input type="number" min={0} value={minRamMb}
@@ -468,16 +520,30 @@ export default function TaskMonitor({ uploadedFile }) {
   const matchingFlavors = flavors.filter(f => f.disk_gb >= minDiskGb && f.ram_mb >= minRamMb)
   const bestFlavor = matchingFlavors.length > 0 ? matchingFlavors[0] : null
 
+  // Explication sous un bouton de lancement désactivé faute d'espace.
+  const diskBlockReason = diskBlocked && (
+    <p id="disk-block-reason" className="text-[12px] text-red-800 text-center">
+      Conversion désactivée : espace disque insuffisant pour cette migration (voir
+      « Disque de conversion »).
+    </p>
+  )
+
   return (
     <div className="space-y-4 animate-slide-up">
+      {/* ── Disque de conversion (volumétrie de TEMP_DIR) ── */}
+      <StorageCard disk={disk} sources={sources} />
+
       {/* ── Formulaire de conversion ─────────── */}
       <div className="card p-6 space-y-4">
-        <h3 className="text-base font-bold text-gray-900 flex items-center gap-2.5">
-          <span className="icon-badge w-9 h-9 bg-brand-50 border border-brand-100">
-            <Cog className="w-5 h-5 text-brand-500" />
-          </span>
-          Convertir &amp; Importer
-        </h3>
+        <div>
+          <p className="eyebrow mb-1">Étape 3</p>
+          <h3 className="text-lg font-black tracking-tight text-gray-900 flex items-center gap-2.5">
+            <span className="icon-badge w-9 h-9 bg-brand-50 border border-brand-200">
+              <Cog className="w-5 h-5 text-brand-500" />
+            </span>
+            Convertir &amp; Importer
+          </h3>
+        </div>
 
         {/* Sélecteur de mode : unitaire / par lot */}
         <div className="flex gap-1 p-1 bg-gray-50 border border-gray-200 rounded-xl">
@@ -589,6 +655,9 @@ export default function TaskMonitor({ uploadedFile }) {
           </div>
         )}
 
+        {/* Fiche Windows (checklist et assistant) */}
+        {windowsSheet}
+
         {/* Sélecteur de flavor OVHcloud */}
         <div className="space-y-1.5">
           <label className="field-label">Flavor OVHcloud cible</label>
@@ -668,7 +737,8 @@ export default function TaskMonitor({ uploadedFile }) {
         {/* Bouton de lancement */}
         <button
           onClick={handleStartConversion}
-          disabled={launching || !selectedKey || !imageName}
+          disabled={launching || !selectedKey || !imageName || diskBlocked}
+          aria-describedby={diskBlocked ? 'disk-block-reason' : undefined}
           className="w-full py-3 rounded-xl text-sm font-semibold transition-all duration-200
             bg-brand-500 text-white shadow-card
             hover:bg-brand-600 hover:shadow-card-hover active:scale-[0.99]
@@ -682,6 +752,7 @@ export default function TaskMonitor({ uploadedFile }) {
             )}
           </span>
         </button>
+        {diskBlockReason}
 
         {/* Info métadonnées OVH */}
         <div className="space-y-1 pt-1">
@@ -751,7 +822,8 @@ export default function TaskMonitor({ uploadedFile }) {
           </p>
 
           <button onClick={handleBatchConversion}
-            disabled={launching || selectedKeys.length === 0}
+            disabled={launching || selectedKeys.length === 0 || diskBlocked}
+            aria-describedby={diskBlocked ? 'disk-block-reason' : undefined}
             className="w-full py-3 rounded-xl text-sm font-semibold transition-all duration-200
               bg-brand-500 text-white shadow-card hover:bg-brand-600 hover:shadow-card-hover
               active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed">
@@ -763,6 +835,7 @@ export default function TaskMonitor({ uploadedFile }) {
               )}
             </span>
           </button>
+          {diskBlockReason}
         </>)}
 
         {/* ── Mode explorateur de buckets ──── */}
@@ -776,7 +849,8 @@ export default function TaskMonitor({ uploadedFile }) {
           <BucketBrowser selected={browseSelection} onChange={setBrowseSelection} />
           {batchOptions}
           <button onClick={handleBrowseConversion}
-            disabled={launching || browseSelection.length === 0}
+            disabled={launching || browseSelection.length === 0 || diskBlocked}
+            aria-describedby={diskBlocked ? 'disk-block-reason' : undefined}
             className="w-full py-3 rounded-xl text-sm font-semibold transition-all duration-200
               bg-brand-500 text-white shadow-card hover:bg-brand-600 hover:shadow-card-hover
               active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed">
@@ -788,6 +862,7 @@ export default function TaskMonitor({ uploadedFile }) {
               )}
             </span>
           </button>
+          {diskBlockReason}
         </>)}
       </div>
 

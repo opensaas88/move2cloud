@@ -15,7 +15,8 @@ from app.config import Settings
 NO_AUTH_MESSAGE = (
     "Aucune authentification configurée : définir API_TOKEN (jeton d'API, "
     "en-tête X-API-Token) et/ou GITHUB_CLIENT_ID + GITHUB_CLIENT_SECRET + "
-    "GITHUB_ALLOWED_LOGINS (OAuth GitHub). Sur un poste de développement "
+    "GITHUB_ALLOWED_LOGINS (OAuth GitHub) et/ou LOCAL_USERS_FILE (comptes "
+    "locaux identifiant / mot de passe). Sur un poste de développement "
     "uniquement, ALLOW_UNAUTHENTICATED_DEV=1 autorise le mode ouvert."
 )
 
@@ -32,13 +33,35 @@ _DEV_WARNING = (
 )
 
 
+_WEAK_SESSION_SECRET = (
+    "SESSION_SECRET est absent, trop court (moins de 32 caractères) ou garde sa "
+    "valeur d'exemple, alors qu'une connexion par session (GitHub ou comptes "
+    "locaux) est configurée : n'importe qui pourrait forger un cookie de session "
+    "et ouvrir l'application. Générez une valeur : "
+    "python -c \"import secrets; print(secrets.token_urlsafe(48))\"."
+)
+
+
+def session_secret_is_weak(cfg: Settings) -> bool:
+    """
+    Vrai si la clé de signature des cookies de session est inutilisable.
+
+    La valeur par défaut est publique (elle figure dans le dépôt) : avec elle,
+    un cookie `session` signé hors de l'application est accepté, ce qui équivaut
+    à se connecter sans GitHub ni mot de passe.
+    """
+    default = type(cfg).model_fields["session_secret"].default
+    secret = cfg.session_secret or ""
+    return secret == default or len(secret) < 32
+
+
 class AuthConfigurationError(RuntimeError):
     """Configuration d'authentification refusée : l'application ne démarre pas."""
 
 
 def auth_configured(cfg: Settings) -> bool:
     """Vrai si au moins une méthode d'authentification est configurée."""
-    return bool(cfg.api_token) or cfg.github_oauth_enabled
+    return bool(cfg.api_token) or cfg.github_oauth_enabled or cfg.local_login_enabled
 
 
 def check_auth_configuration(cfg: Settings) -> list[str]:
@@ -52,7 +75,8 @@ def check_auth_configuration(cfg: Settings) -> list[str]:
         list[str]: avertissements à journaliser (mode dev ouvert).
 
     Raises:
-        AuthConfigurationError: OAuth sans liste blanche, ou aucune
+        AuthConfigurationError: OAuth sans liste blanche, SESSION_SECRET
+            faible avec une connexion par session, ou aucune
             authentification sans le drapeau `ALLOW_UNAUTHENTICATED_DEV`.
 
     Example:
@@ -62,6 +86,10 @@ def check_auth_configuration(cfg: Settings) -> list[str]:
     # Contrôlé même avec un jeton : le jeton ne ferme pas la porte OAuth.
     if cfg.github_oauth_enabled and not cfg.github_allowed_logins:
         raise AuthConfigurationError(_OAUTH_WITHOUT_ALLOWLIST)
+    # Les sessions ne servent qu'à GitHub et aux comptes locaux : un déploiement
+    # par jeton d'API seul n'a pas besoin de SESSION_SECRET.
+    if (cfg.github_oauth_enabled or cfg.local_login_enabled) and session_secret_is_weak(cfg):
+        raise AuthConfigurationError(_WEAK_SESSION_SECRET)
     if auth_configured(cfg):
         return []
     if cfg.allow_unauthenticated_dev:

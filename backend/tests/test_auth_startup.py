@@ -17,6 +17,7 @@ def _settings(**overrides):
         "github_client_secret": "",
         "github_allowed_logins": [],
         "allow_unauthenticated_dev": False,
+        "session_secret": "s" * 48,
     }
     base.update(overrides)
     return Settings(_env_file=None, **base)
@@ -84,3 +85,24 @@ def test_lifespan_warns_in_dev_mode(monkeypatch, caplog):
         with TestClient(app):
             pass
     assert any("ALLOW_UNAUTHENTICATED_DEV" in r.getMessage() for r in caplog.records)
+
+
+DEFAULT_SECRET = Settings.model_fields["session_secret"].default
+
+
+@pytest.mark.parametrize("secret", [DEFAULT_SECRET, "trop-court", ""])
+def test_oauth_refuses_weak_session_secret(secret):
+    """Valeur d'exemple publique ou trop courte : cookies de session forgeables."""
+    with pytest.raises(AuthConfigurationError) as exc:
+        check_auth_configuration(
+            _settings(
+                github_client_id="cid", github_client_secret="cs",
+                github_allowed_logins=["alice"], session_secret=secret,
+            )
+        )
+    assert "SESSION_SECRET" in str(exc.value)
+
+
+def test_api_token_only_does_not_need_session_secret():
+    """Sans GitHub ni comptes locaux, aucune session : la valeur par défaut est tolérée."""
+    assert check_auth_configuration(_settings(api_token="t", session_secret=DEFAULT_SECRET)) == []
