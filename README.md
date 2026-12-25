@@ -227,6 +227,8 @@ efface les identifiants saisis et l'historique, et abandonne les migrations en c
 
 ## Dépannage
 
+- **« Blocked request. This host (…) is not allowed »** : le frontend du compose tourne avec le serveur de développement de vite, qui refuse les noms d'hôte inconnus depuis vite 6.0.9. Déclarer le nom public dans le `.env` à la racine (`VITE_ALLOWED_HOSTS=move2cloud.example.fr`, plusieurs noms séparés par des virgules), puis `docker compose up -d frontend`.
+
 - **Windows démarre en `INACCESSIBLE_BOOT_DEVICE` ou `0xc0000225` sur OVHcloud** → pilotes
   VirtIO absents → préparation de l'invité en mode `auto` ou `virt-v2v`, après
   `./scripts/fetch-v2v-tools.sh` ; contrôler `GET /api/conversion/capabilities`.
