@@ -25,6 +25,7 @@ import {
   CHECK_LEVELS, FORMAT_LABELS, PLATFORMS, guestPreparationOutcome, stripDiskExtension, summarizeChecks,
 } from '../utils/disk'
 import BucketBrowser from './BucketBrowser'
+import WindowsSheet from './WindowsSheet'
 
 const TERMINAL = ['completed', 'failed']
 
@@ -426,6 +427,43 @@ export default function TaskMonitor({ uploadedFile }) {
     )
   }
 
+  // ── Fiche Windows ─────────────────────────
+  // Clé de la checklist : l'image visée (clé S3, sinon nom d'image) ; pour
+  // un lot de plusieurs images, la liste triée des clés.
+  const windowsTarget = (() => {
+    const fileOf = (k) => k.split('/').pop()
+    if (mode === 'single') {
+      const key = selectedKey || imageName
+      return { key, label: key ? fileOf(key) : 'Aucune image choisie' }
+    }
+    const keys = mode === 'batch'
+      ? selectedKeys
+      : browseSelection.map(i => (i.bucket ? `${i.bucket}/${i.key}` : i.key))
+    if (keys.length === 0) return { key: '', label: 'Aucune image choisie' }
+    if (keys.length === 1) return { key: keys[0], label: fileOf(keys[0]) }
+    return { key: `lot:${[...keys].sort().join('|')}`, label: `Lot de ${keys.length} images` }
+  })()
+
+  /** Reporte les réglages recommandés par l'assistant dans le formulaire. */
+  const applyWindowsSettings = ({ diskBus: bus, guestPreparation: prep, firmware: fw }) => {
+    setDiskBus(bus)
+    setGuestPreparation(prep)
+    setFirmware(fw)
+  }
+
+  const windowsSheet = osType === 'windows' && (
+    <WindowsSheet
+      imageKey={windowsTarget.key}
+      imageLabel={windowsTarget.label}
+      osType={osType}
+      diskBus={diskBus}
+      firmware={firmware}
+      guestPreparation={guestPreparation}
+      caps={v2vCaps}
+      onApply={applyWindowsSettings}
+    />
+  )
+
   // Options communes aux modes « lot » et « explorateur »
   const batchOptions = (
     <div className="grid grid-cols-2 gap-3.5">
@@ -451,6 +489,7 @@ export default function TaskMonitor({ uploadedFile }) {
         <GuestPreparationSelect value={guestPreparation} onChange={setGuestPreparation}
           osType={osType} caps={v2vCaps} />
       </div>
+      {windowsSheet}
       <div className="space-y-1.5">
         <label className="field-label">RAM min (Mo)</label>
         <input type="number" min={0} value={minRamMb}
@@ -591,6 +630,9 @@ export default function TaskMonitor({ uploadedFile }) {
             </div>
           </div>
         )}
+
+        {/* Fiche Windows (checklist et assistant) */}
+        {windowsSheet}
 
         {/* Sélecteur de flavor OVHcloud */}
         <div className="space-y-1.5">
