@@ -35,16 +35,20 @@ export default function App() {
   const [configured, setConfigured] = useState(false)
   const [uploadedFile, setUploadedFile] = useState(null)
 
-  // ── Authentification (GitHub OAuth, optionnelle) ──
+  // ── Authentification (GitHub OAuth et/ou comptes locaux) ──
   const [authChecked, setAuthChecked] = useState(false)
   const [authRequired, setAuthRequired] = useState(false)
+  const [authMethods, setAuthMethods] = useState({ github: false, local: false })
   const [user, setUser] = useState(null)
 
   useEffect(() => {
     (async () => {
       try {
         const cfg = await getAuthConfig()
-        if (cfg.data.github_enabled) {
+        const methods = { github: !!cfg.data.github_enabled, local: !!cfg.data.local_enabled }
+        setAuthMethods(methods)
+        // Session obligatoire dès qu'une méthode de connexion est configurée.
+        if (methods.github || methods.local) {
           setAuthRequired(true)
           try {
             const me = await getCurrentUser()
@@ -91,7 +95,13 @@ export default function App() {
     )
   }
   if (authRequired && !user) {
-    return <Login />
+    return (
+      <Login
+        githubEnabled={authMethods.github}
+        localEnabled={authMethods.local}
+        onLoggedIn={setUser}
+      />
+    )
   }
 
   return (

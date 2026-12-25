@@ -16,12 +16,16 @@ const api = axios.create({
 })
 
 // ──────────────────────────────────────────────
-//  Authentification (GitHub OAuth)
+//  Authentification (GitHub OAuth ou comptes locaux)
 // ──────────────────────────────────────────────
 
 /** Indique si la connexion GitHub est activée côté serveur */
 export const getAuthConfig = () =>
   api.get('/auth/config')
+
+/** Connexion par identifiant / mot de passe (comptes locaux du serveur) */
+export const loginLocal = (username, password) =>
+  api.post('/auth/login', { username, password })
 
 /** Récupérer l'utilisateur connecté (401 si non authentifié) */
 export const getCurrentUser = () =>

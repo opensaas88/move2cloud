@@ -494,6 +494,40 @@
   border-radius: 2px;
   box-shadow: none;
 }
+/* Séparateur « ou » entre GitHub et le formulaire local (maquette
+   connexion-locale-volumetrie.html). */
+.cm-login .cm-login-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0;
+  font-size: 12px;
+  color: var(--c-text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.cm-login .cm-login-or::before,
+.cm-login .cm-login-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--c-border);
+}
+/* Erreur reçue de l'extérieur (retour GitHub), au-dessus des méthodes. */
+.cm-login .cm-login-alert-top {
+  margin-bottom: 16px;
+}
+/* Formulaire seul : bouton primaire centré, sans flèche. */
+.cm-login .cm-login-btn-center {
+  justify-content: center;
+}
+.cm-login .cm-login-hint {
+  margin: -6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--c-text-2);
+}
+
 /* Indicateur d'envoi, à la place de la flèche. */
 .cm-login-spin {
   animation: cm-login-spin 0.9s linear infinite;

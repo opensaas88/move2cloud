@@ -14,6 +14,8 @@ dist/
 .env
 .env.local
 *.pem
+# Comptes locaux (LOCAL_USERS_FILE) et autres secrets montés en Docker
+secrets/
 
 # IDE
 .vscode/

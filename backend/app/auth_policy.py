@@ -15,7 +15,8 @@ from app.config import Settings
 NO_AUTH_MESSAGE = (
     "Aucune authentification configurée : définir API_TOKEN (jeton d'API, "
     "en-tête X-API-Token) et/ou GITHUB_CLIENT_ID + GITHUB_CLIENT_SECRET + "
-    "GITHUB_ALLOWED_LOGINS (OAuth GitHub). Sur un poste de développement "
+    "GITHUB_ALLOWED_LOGINS (OAuth GitHub) et/ou LOCAL_USERS_FILE (comptes "
+    "locaux identifiant / mot de passe). Sur un poste de développement "
     "uniquement, ALLOW_UNAUTHENTICATED_DEV=1 autorise le mode ouvert."
 )
 
@@ -38,7 +39,7 @@ class AuthConfigurationError(RuntimeError):
 
 def auth_configured(cfg: Settings) -> bool:
     """Vrai si au moins une méthode d'authentification est configurée."""
-    return bool(cfg.api_token) or cfg.github_oauth_enabled
+    return bool(cfg.api_token) or cfg.github_oauth_enabled or cfg.local_login_enabled
 
 
 def check_auth_configuration(cfg: Settings) -> list[str]:
