@@ -13,14 +13,18 @@
  * l'emporterait sinon.
  */
 .cm-login {
-  --c-accent: #af4f24;
-  --c-accent-hover: #96431e;
-  --c-accent-active: #7f3819;
-  --c-brand-start: #8c3b1c;
-  --c-brand-end: #ab5126;
+  /* Vert de la DA /offre/ de PBSaaS (auparavant rouille #af4f24).
+     Contrastes WCAG vérifiés : blanc sur #047857 5,48:1, blanc sur #065f46
+     7,68:1, #d1fae5 sur #047857 (bout le plus clair du dégradé) 4,84:1,
+     #047857 sur la page #f6f7f9 5,12:1 — tous AA pour du texte courant. */
+  --c-accent: #047857;
+  --c-accent-hover: #065f46;
+  --c-accent-active: #064e3b;
+  --c-brand-start: #065f46;
+  --c-brand-end: #047857;
   --c-brand-arc: rgba(255, 255, 255, 0.07);
   --c-on-brand: #ffffff;
-  --c-on-brand-muted: #ffe9dd;
+  --c-on-brand-muted: #d1fae5;
   --c-page: #f6f7f9;
   --c-surface: #ffffff;
   --c-text: #29303a;
@@ -64,11 +68,11 @@
 }
 /* La sélection globale de l'application est pensée pour le thème sombre. */
 .cm-login ::selection {
-  background: #fbede6;
+  background: #ecfdf5;
   color: var(--c-text);
 }
 
-/* ---------- Panneau rouille ---------- */
+/* ---------- Panneau vert (dégradé #065f46 → #047857) ---------- */
 .cm-login-brand-panel {
   position: relative;
   overflow: hidden;
@@ -185,7 +189,7 @@
   grid-column: 2;
   font-size: 13px;
   /* La maquette met du blanc à 82 % : 4,2:1 au plus clair du dégradé, sous le
-     seuil AA. Le token « sur rouille atténué » fait 4,56:1. */
+     seuil AA. Le token « sur vert atténué » (#d1fae5) fait 4,84:1. */
   color: var(--c-on-brand-muted);
 }
 .cm-login .cm-login-signature {
@@ -387,7 +391,7 @@
   background: var(--c-accent-active);
 }
 .cm-login .cm-login-btn-primary:disabled {
-  background: #d9c4ba;
+  background: #a7d7c5;
   cursor: not-allowed;
 }
 .cm-login .cm-login-btn-secondary {
