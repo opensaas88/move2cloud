@@ -75,7 +75,7 @@ export default function Notifications() {
             <Bell className="w-5 h-5 text-amber-500" />
           </div>
           <div className="text-left">
-            <h3 className="text-sm font-bold text-gray-900">Notifications de fin</h3>
+            <h3 className="text-[15px] font-black tracking-tight text-gray-900">Notifications de fin</h3>
             <p className="text-xs text-gray-400">
               Webhook Slack / Teams ou e-mail — alerte en fin de migration
             </p>

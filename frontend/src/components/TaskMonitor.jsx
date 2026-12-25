@@ -472,12 +472,15 @@ export default function TaskMonitor({ uploadedFile }) {
     <div className="space-y-4 animate-slide-up">
       {/* ── Formulaire de conversion ─────────── */}
       <div className="card p-6 space-y-4">
-        <h3 className="text-base font-bold text-gray-900 flex items-center gap-2.5">
-          <span className="icon-badge w-9 h-9 bg-brand-50 border border-brand-100">
-            <Cog className="w-5 h-5 text-brand-500" />
-          </span>
-          Convertir &amp; Importer
-        </h3>
+        <div>
+          <p className="eyebrow mb-1">Étape 3</p>
+          <h3 className="text-lg font-black tracking-tight text-gray-900 flex items-center gap-2.5">
+            <span className="icon-badge w-9 h-9 bg-brand-50 border border-brand-200">
+              <Cog className="w-5 h-5 text-brand-500" />
+            </span>
+            Convertir &amp; Importer
+          </h3>
+        </div>
 
         {/* Sélecteur de mode : unitaire / par lot */}
         <div className="flex gap-1 p-1 bg-gray-50 border border-gray-200 rounded-xl">
