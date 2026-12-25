@@ -266,7 +266,8 @@ def test_local_session_refused_when_local_login_disabled(client, users_file, mon
 
 
 def test_policy_counts_local_accounts(users_file):
-    cfg = Settings(_env_file=None, local_users_file=str(users_file))
+    # SESSION_SECRET solide : la connexion locale passe par un cookie de session.
+    cfg = Settings(_env_file=None, local_users_file=str(users_file), session_secret="s" * 48)
     assert auth_configured(cfg) is True
     assert check_auth_configuration(cfg) == []
 

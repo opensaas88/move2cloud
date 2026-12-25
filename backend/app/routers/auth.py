@@ -226,6 +226,10 @@ async def github_callback(request: Request, code: str = "", state: str = ""):
         logger.warning(f"Connexion GitHub refusée pour '{login}' (hors liste blanche).")
         raise HTTPException(status_code=403, detail=f"Compte '{login}' non autorisé.")
 
+    # Session neuve à la connexion : rien de ce qu'elle contenait avant
+    # l'authentification (posé par un tiers, ou une session précédente) ne
+    # doit survivre — même règle que la connexion locale.
+    request.session.clear()
     request.session["user"] = {
         "login": login,
         "name": gh_user.get("name"),

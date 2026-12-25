@@ -86,9 +86,10 @@ les efface.
 > `GITHUB_ALLOWED_LOGINS` vide, n'importe quel compte GitHub se connecte
 > (`backend/app/routers/auth.py:133-136`). Toujours renseigner cette liste.
 
-> **Mise en garde — `SESSION_SECRET`.** La valeur par défaut est publique (dans le code,
-> `backend/app/config.py:70`, et dans `backend/.env.example`) : avec elle, un cookie de session
-> se forge. Générer une valeur aléatoire propre à chaque instance. Le cookie est émis sans
+> **Mise en garde — `SESSION_SECRET`.** La valeur par défaut du code est publique : avec elle, un
+> cookie de session se forge. Le démarrage est donc **refusé** si GitHub ou des comptes locaux sont
+> configurés et que `SESSION_SECRET` est vide, trop court ou garde cette valeur
+> (`backend/app/auth_policy.py`). Générer une valeur aléatoire propre à chaque instance. Le cookie est émis sans
 > l'attribut `Secure` (`backend/app/main.py:122`) : servir l'application en HTTPS.
 
 > **Mise en garde — `?token=`.** Le jeton d'API est aussi accepté en paramètre d'URL
