@@ -21,7 +21,8 @@ import UploadPanel from './components/Upload'
 import TaskMonitor from './components/TaskMonitor'
 import Login from './components/Login'
 import SovereigntyBanner from './components/SovereigntyBanner'
-import { getAuthConfig, getCurrentUser, logout } from './api/client'
+import { getAuthConfig, getCurrentUser, getSystemStorage, logout } from './api/client'
+import { formatGo } from './utils/storage'
 
 // Définition des étapes du workflow
 const TABS = [
@@ -64,6 +65,30 @@ export default function App() {
       }
     })()
   }, [])
+
+  // ── Pastille « Disque : N Go libres » (en-tête) ──
+  // Rafraîchie toutes les 60 s, à chaque changement d'étape et au retour sur
+  // l'onglet du navigateur. Masquée si la volumétrie est indisponible.
+  const appVisible = authChecked && (!authRequired || !!user)
+  const [disk, setDisk] = useState(null)
+  useEffect(() => {
+    if (!appVisible) return undefined
+    let alive = true
+    const load = () => {
+      getSystemStorage()
+        .then(res => { if (alive) setDisk(res.data) })
+        .catch(() => { if (alive) setDisk(null) })
+    }
+    load()
+    const timer = setInterval(load, 60_000)
+    const onVisible = () => { if (document.visibilityState === 'visible') load() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      alive = false
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [appVisible, activeTab])
 
   const handleLogout = async () => {
     try { await logout() } catch { /* ignore */ }
@@ -128,6 +153,7 @@ export default function App() {
             <StatusPill ok={configured} label="Configuration" />
             <StatusPill ok={!!uploadedFile} label="Upload" />
           </div>
+          {disk && <DiskPill disk={disk} />}
           {user && (
             <div className="flex items-center gap-2 sm:pl-3 sm:border-l sm:border-line">
               {user.avatar_url ? (
@@ -248,6 +274,33 @@ export default function App() {
         </footer>
       </main>
     </div>
+  )
+}
+
+/**
+ * Pastille de l'espace disponible sur le disque de conversion (TEMP_DIR).
+ * Orange quand le serveur signale `low` (moins de 10 % ou de 50 Go).
+ */
+function DiskPill({ disk }) {
+  const free = formatGo(disk.available_bytes)
+  return (
+    <span
+      className={`pill ${disk.low
+        ? 'bg-amber-50 border-amber-300 text-amber-800'
+        : 'bg-brand-50 border-brand-200 text-brand-600'}`}
+      title={`Disque de conversion : ${free} libres sur ${formatGo(disk.total_bytes)}`}
+      data-testid="disk-pill"
+      data-low={disk.low ? 'true' : 'false'}
+    >
+      <span className={`w-[7px] h-[7px] rounded-full ${disk.low ? 'bg-amber-500' : 'bg-brand-fill'}`} aria-hidden="true" />
+      {/* Sous 640 px, seul le chiffre s'affiche ; le reste reste lu à voix haute.
+          Un seul enfant texte : le `gap` de la pastille ne s'y glisse pas. */}
+      <span>
+        <span className="sr-only sm:not-sr-only">Disque :&nbsp;</span>
+        {free}
+        <span className="sr-only sm:not-sr-only">&nbsp;libres</span>
+      </span>
+    </span>
   )
 }
 

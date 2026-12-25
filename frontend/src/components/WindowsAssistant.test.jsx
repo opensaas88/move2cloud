@@ -29,6 +29,7 @@ vi.mock('../api/client', () => ({
   listBuckets: vi.fn(() => Promise.resolve({ data: [] })),
   browseBucket: vi.fn(() => Promise.resolve({ data: { folders: [], images: [] } })),
   preflightImage: vi.fn(() => Promise.resolve({ data: {} })),
+  getSystemStorage: vi.fn(() => Promise.resolve({ data: null })),
 }))
 
 import TaskMonitor from './TaskMonitor'

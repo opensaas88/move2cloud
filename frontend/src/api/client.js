@@ -39,6 +39,26 @@ export const logout = () =>
 export const githubLoginUrl = () => `${API_BASE}/auth/github/login`
 
 // ──────────────────────────────────────────────
+//  Système (volumétrie du disque de conversion)
+// ──────────────────────────────────────────────
+
+/**
+ * Volumétrie du répertoire de travail (TEMP_DIR). Avec `sources`, le serveur
+ * calcule aussi le besoin de ces migrations (`needed_bytes`), avec la règle
+ * de son pré-vol. Paramètres répétés `name=…&size=…` (pas `name[]=`).
+ * @param {Array<{name: string, size: number}>} [sources]
+ */
+export const getSystemStorage = (sources = []) => {
+  const params = new URLSearchParams()
+  for (const s of sources) {
+    params.append('name', s.name)
+    params.append('size', String(s.size))
+  }
+  const query = params.toString()
+  return api.get(`/system/storage${query ? `?${query}` : ''}`)
+}
+
+// ──────────────────────────────────────────────
 //  Settings (Configuration des credentials)
 // ──────────────────────────────────────────────
 

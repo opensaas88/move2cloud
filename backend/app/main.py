@@ -22,7 +22,7 @@ from app.config import settings as app_settings
 from app.logging_config import setup_logging
 from app.models.schemas import HealthResponse
 from app.profile_session import session_profile
-from app.routers import auth, conversion, s3, settings
+from app.routers import auth, conversion, s3, settings, system
 
 # ──────────────────────────────────────────────
 #  Configuration du logging (texte ou JSON structuré)
@@ -185,6 +185,7 @@ app.include_router(auth.router)
 app.include_router(settings.router)
 app.include_router(s3.router)
 app.include_router(conversion.router)
+app.include_router(system.router)
 
 
 # ──────────────────────────────────────────────

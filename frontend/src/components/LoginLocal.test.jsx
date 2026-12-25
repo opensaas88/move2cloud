@@ -25,6 +25,7 @@ vi.mock('../api/client', async (importOriginal) => {
     getConfigStatus: vi.fn(() => Promise.resolve({ data: { configured: false } })),
     listProfiles: vi.fn(() => Promise.resolve({ data: [] })),
     getNotificationStatus: vi.fn(() => Promise.resolve({ data: {} })),
+    getSystemStorage: vi.fn(() => Promise.reject(new Error('hors sujet'))),
   }
 })
 

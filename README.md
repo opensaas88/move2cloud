@@ -459,6 +459,32 @@ automatiquement au changement de profil).
 > opérations suivantes vers les credentials du client concerné. Voir la roadmap
 > ([IMPROVEMENTS.md](IMPROVEMENTS.md)) pour l'isolation stricte par tâche.
 
+### Volumétrie du disque de conversion
+
+Chaque migration télécharge la source dans `TEMP_DIR` puis y écrit le QCOW2 :
+le serveur refuse de la lancer si l'espace libre est inférieur à **2,5 fois** la
+taille de la source (davantage pour une archive OVA ou vzdump, dont le disque
+est extrait). L'écran **Conversion** montre cette règle **avant** le lancement :
+
+- la carte **« Disque de conversion »** affiche l'espace libre et le total, une
+  jauge (occupé, conversions en cours, besoin de la migration choisie), la
+  source sélectionnée et sa taille, le besoin estimé et l'espace libre après la
+  migration, puis le verdict « Assez d'espace » ou « Espace insuffisant ». Dans
+  ce dernier cas, le bouton de lancement est désactivé ; le contrôle du serveur
+  reste la vraie garde. Si la taille de la source n'est pas connue de l'écran
+  (clé saisie à la main, absente de la liste), un texte neutre remplace le verdict ;
+- une **pastille « Disque : N Go libres »** dans l'en-tête, orange sous 10 %
+  libres ou sous 50 Go, rafraîchie toutes les 60 s, à chaque changement d'étape
+  et au retour sur l'onglet.
+
+« Libre » s'entend **après** l'espace encore réservé par les conversions en
+cours (réservation du pré-vol moins ce qui est déjà écrit dans leur répertoire
+de travail). Ces réservations vivent en mémoire, comme le registre des tâches.
+Source : `GET /api/system/storage` (`backend/app/routers/system.py`), protégée
+comme les autres routes `/api/*` ; le facteur 2,5 est la constante
+`DISK_SPACE_FACTOR` de `backend/app/services/conversion_service.py`, partagée
+avec le contrôle du pré-vol.
+
 ### Intégrité & rapport de migration
 
 - **Empreintes SHA-256** calculées sur le **fichier source** (VMDK/QCOW2, après téléchargement) et
@@ -524,6 +550,7 @@ le pipeline.
 | `GET`  | `/api/conversion/tasks/{id}/report` | Rapport de migration (HTML imprimable / PDF) |
 | `GET`  | `/api/conversion/tasks` | Lister toutes les tâches |
 | `GET`  | `/api/conversion/flavors` | Lister les flavors OVHcloud (Nova) |
+| `GET`  | `/api/system/storage` | Volumétrie de `TEMP_DIR` (total, occupé, libre, réservé par les conversions en cours) ; avec `?name=…&size=…`, besoin estimé de ces sources |
 
 ---
 

@@ -26,6 +26,8 @@ import {
 } from '../utils/disk'
 import BucketBrowser from './BucketBrowser'
 import WindowsSheet from './WindowsSheet'
+import StorageCard, { diskVerdict, useDiskStorage } from './StorageCard'
+import { selectedSources } from '../utils/storage'
 
 const TERMINAL = ['completed', 'failed']
 
@@ -77,6 +79,14 @@ export default function TaskMonitor({ uploadedFile }) {
   const [selectedKeys, setSelectedKeys] = useState([]) // clés S3 cochées
   const [browseSelection, setBrowseSelection] = useState([]) // images choisies dans l'explorateur
   const [imageSuffix, setImageSuffix] = useState('-migrated')
+
+  // ── Disque de conversion ───────────────────
+  // Sources choisies (taille connue par la liste S3, l'upload ou l'explorateur)
+  // et volumétrie de TEMP_DIR ; « insuffisant » désactive les boutons de
+  // lancement. Le contrôle du serveur au pré-vol reste la vraie garde.
+  const sources = selectedSources({ mode, selectedKey, selectedKeys, browseSelection, s3Objects, uploadedFile })
+  const disk = useDiskStorage(sources)
+  const diskBlocked = diskVerdict(disk, sources).status === 'insufficient'
   const listPollRef = useRef(null)                  // interval de polling global (lot)
 
   // Pré-remplir avec le fichier uploadé
@@ -193,7 +203,7 @@ export default function TaskMonitor({ uploadedFile }) {
 
   // ── Lancer la conversion ──────────────────
   const handleStartConversion = async () => {
-    if (!selectedKey || !imageName) return
+    if (!selectedKey || !imageName || diskBlocked) return
     setLaunching(true)
 
     try {
@@ -205,6 +215,7 @@ export default function TaskMonitor({ uploadedFile }) {
       console.error('Erreur lancement conversion :', err)
     } finally {
       setLaunching(false)
+      disk.refresh() // l'espace réservé par la nouvelle tâche
     }
   }
 
@@ -265,24 +276,26 @@ export default function TaskMonitor({ uploadedFile }) {
   }
 
   const handleBatchConversion = async () => {
-    if (selectedKeys.length === 0) return
+    if (selectedKeys.length === 0 || diskBlocked) return
     setLaunching(true)
     try {
       await launchMany(selectedKeys.map(key => ({ key })))
       setSelectedKeys([])
     } finally {
       setLaunching(false)
+      disk.refresh()
     }
   }
 
   const handleBrowseConversion = async () => {
-    if (browseSelection.length === 0) return
+    if (browseSelection.length === 0 || diskBlocked) return
     setLaunching(true)
     try {
       await launchMany(browseSelection)
       setBrowseSelection([])
     } finally {
       setLaunching(false)
+      disk.refresh()
     }
   }
 
@@ -507,8 +520,19 @@ export default function TaskMonitor({ uploadedFile }) {
   const matchingFlavors = flavors.filter(f => f.disk_gb >= minDiskGb && f.ram_mb >= minRamMb)
   const bestFlavor = matchingFlavors.length > 0 ? matchingFlavors[0] : null
 
+  // Explication sous un bouton de lancement désactivé faute d'espace.
+  const diskBlockReason = diskBlocked && (
+    <p id="disk-block-reason" className="text-[12px] text-red-800 text-center">
+      Conversion désactivée : espace disque insuffisant pour cette migration (voir
+      « Disque de conversion »).
+    </p>
+  )
+
   return (
     <div className="space-y-4 animate-slide-up">
+      {/* ── Disque de conversion (volumétrie de TEMP_DIR) ── */}
+      <StorageCard disk={disk} sources={sources} />
+
       {/* ── Formulaire de conversion ─────────── */}
       <div className="card p-6 space-y-4">
         <div>
@@ -713,7 +737,8 @@ export default function TaskMonitor({ uploadedFile }) {
         {/* Bouton de lancement */}
         <button
           onClick={handleStartConversion}
-          disabled={launching || !selectedKey || !imageName}
+          disabled={launching || !selectedKey || !imageName || diskBlocked}
+          aria-describedby={diskBlocked ? 'disk-block-reason' : undefined}
           className="w-full py-3 rounded-xl text-sm font-semibold transition-all duration-200
             bg-brand-500 text-white shadow-card
             hover:bg-brand-600 hover:shadow-card-hover active:scale-[0.99]
@@ -727,6 +752,7 @@ export default function TaskMonitor({ uploadedFile }) {
             )}
           </span>
         </button>
+        {diskBlockReason}
 
         {/* Info métadonnées OVH */}
         <div className="space-y-1 pt-1">
@@ -796,7 +822,8 @@ export default function TaskMonitor({ uploadedFile }) {
           </p>
 
           <button onClick={handleBatchConversion}
-            disabled={launching || selectedKeys.length === 0}
+            disabled={launching || selectedKeys.length === 0 || diskBlocked}
+            aria-describedby={diskBlocked ? 'disk-block-reason' : undefined}
             className="w-full py-3 rounded-xl text-sm font-semibold transition-all duration-200
               bg-brand-500 text-white shadow-card hover:bg-brand-600 hover:shadow-card-hover
               active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed">
@@ -808,6 +835,7 @@ export default function TaskMonitor({ uploadedFile }) {
               )}
             </span>
           </button>
+          {diskBlockReason}
         </>)}
 
         {/* ── Mode explorateur de buckets ──── */}
@@ -821,7 +849,8 @@ export default function TaskMonitor({ uploadedFile }) {
           <BucketBrowser selected={browseSelection} onChange={setBrowseSelection} />
           {batchOptions}
           <button onClick={handleBrowseConversion}
-            disabled={launching || browseSelection.length === 0}
+            disabled={launching || browseSelection.length === 0 || diskBlocked}
+            aria-describedby={diskBlocked ? 'disk-block-reason' : undefined}
             className="w-full py-3 rounded-xl text-sm font-semibold transition-all duration-200
               bg-brand-500 text-white shadow-card hover:bg-brand-600 hover:shadow-card-hover
               active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed">
@@ -833,6 +862,7 @@ export default function TaskMonitor({ uploadedFile }) {
               )}
             </span>
           </button>
+          {diskBlockReason}
         </>)}
       </div>
 
