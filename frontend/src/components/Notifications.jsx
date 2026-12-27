@@ -65,32 +65,32 @@ export default function Notifications() {
     serverStatus?.webhook_configured || serverStatus?.email_configured ? 'ok' : null
 
   return (
-    <section className="card overflow-hidden">
+    <section className="cfg-card cfg-notify card overflow-hidden">
       <button
         onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between px-5 py-4 hover:bg-gray-50/60 transition-colors"
+        className="cfg-head w-full flex items-center justify-between px-5 py-4 hover:bg-gray-50/60 transition-colors"
       >
         <div className="flex items-center gap-3.5">
-          <div className="icon-badge w-10 h-10 bg-amber-50 border border-amber-100">
+          <div className="cfg-icon icon-badge w-10 h-10 bg-amber-50 border border-amber-100">
             <Bell className="w-5 h-5 text-amber-500" />
           </div>
           <div className="text-left">
-            <h3 className="text-[15px] font-black tracking-tight text-gray-900">Notifications de fin</h3>
-            <p className="text-xs text-gray-400">
+            <h3 className="cfg-title text-[15px] font-black tracking-tight text-gray-900">Notifications de fin</h3>
+            <p className="cfg-sub text-xs text-gray-400">
               Webhook Slack / Teams ou e-mail — alerte en fin de migration
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2.5">
           {badge === 'ok'
-            ? <CheckCircle2 className="w-4 h-4 text-brand-500" />
-            : <div className="w-4 h-4 rounded-full border-2 border-gray-200" />}
-          <ChevronDown className={`w-4 h-4 text-gray-300 transition-transform ${open ? '' : '-rotate-90'}`} />
+            ? <CheckCircle2 className="cfg-status tone-ok w-4 h-4 text-brand-500" />
+            : <div className="cfg-status w-4 h-4 rounded-full border-2 border-gray-200" />}
+          <ChevronDown className={`cfg-chevron w-4 h-4 text-gray-300 transition-transform ${open ? '' : '-rotate-90'}`} />
         </div>
       </button>
 
       {open && (
-        <div className="px-5 pb-5 space-y-3.5 border-t border-gray-100 pt-4">
+        <div className="cfg-body px-5 pb-5 space-y-3.5 border-t border-gray-100 pt-4">
           <div className="space-y-1.5">
             <label className="field-label">URL du webhook (Slack / Teams / générique)</label>
             <input
@@ -100,13 +100,13 @@ export default function Notifications() {
               className="input-field font-mono text-xs"
             />
             {serverStatus?.webhook_configured && (
-              <p className="text-xs text-gray-400">
+              <p className="cfg-hint text-xs text-gray-400">
                 Webhook actif détecté : <b>{serverStatus.webhook_kind}</b>
               </p>
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3.5">
+          <div className="cfg-fields grid grid-cols-2 gap-3.5">
             <div className="space-y-1.5">
               <label className="field-label">Déclencher sur</label>
               <select
@@ -130,19 +130,19 @@ export default function Notifications() {
             </div>
           </div>
 
-          <p className="text-xs text-gray-400">
+          <p className="cfg-hint text-xs text-gray-400">
             L'envoi d'e-mails nécessite une configuration SMTP côté serveur (variables d'environnement).
           </p>
 
           {error && (
-            <p className="text-xs text-red-500 bg-red-50 border border-red-100 px-3 py-2 rounded-lg">{error}</p>
+            <p className="cfg-error text-xs text-red-500 bg-red-50 border border-red-100 px-3 py-2 rounded-lg">{error}</p>
           )}
 
-          <div className="flex gap-2.5">
+          <div className="cfg-actions flex gap-2.5">
             <button
               onClick={handleSave}
               disabled={status === 'saving'}
-              className="flex-1 py-2.5 rounded-xl text-sm font-semibold transition-all
+              className="cfg-btn cfg-btn-main flex-1 py-2.5 rounded-xl text-sm font-semibold transition-all
                 bg-amber-50 text-amber-600 hover:bg-amber-100 disabled:opacity-40"
             >
               {status === 'saving' ? 'Enregistrement…' : status === 'ok' ? 'Enregistré ✓' : 'Enregistrer'}
@@ -150,12 +150,12 @@ export default function Notifications() {
             <button
               onClick={handleTest}
               disabled={testState === 'testing'}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40"
+              className="cfg-btn inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40"
             >
               {testState === 'testing'
                 ? <Loader2 className="w-4 h-4 animate-spin" />
                 : testState === 'ok'
-                  ? <CheckCircle2 className="w-4 h-4 text-brand-500" />
+                  ? <CheckCircle2 className="tone-ok w-4 h-4 text-brand-500" />
                   : testState === 'error'
                     ? <XCircle className="w-4 h-4 text-red-500" />
                     : <Send className="w-4 h-4" />}

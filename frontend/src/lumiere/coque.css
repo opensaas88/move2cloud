@@ -1,0 +1,105 @@
+/* Style Lumière : en-tête, accueil, étapes, souveraineté, pied de page.
+   Toute règle commence par [data-style="lumiere"] (docs/STYLES.md). */
+
+/* ── En-tête : la marque, les étapes au centre, les outils ── */
+[data-style="lumiere"] .app-shell { background: var(--bg); }
+[data-style="lumiere"] .app-header { border: 0; background: color-mix(in srgb, var(--bg) 86%, transparent); }
+[data-style="lumiere"] .app-bar {
+  display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); gap: 14px;
+  max-width: none; height: auto; padding: 14px 24px;
+}
+[data-style="lumiere"] .app-brand h1 { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; }
+[data-style="lumiere"] .app-tools { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+[data-style="lumiere"] .app-tool { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; color: var(--text); }
+[data-style="lumiere"] .app-tool:hover { background: var(--bg3); }
+[data-style="lumiere"] .app-tool svg { width: 18px; height: 18px; }
+[data-style="lumiere"] .disk-pill { margin-right: 6px; white-space: nowrap; }
+[data-style="lumiere"] .app-account { gap: 2px; margin-left: 6px; padding: 0; border: 0; }
+[data-style="lumiere"] .app-avatar { width: 40px; height: 40px; border: 0; background: var(--accent-fill); color: var(--on-accent); font-size: 13.5px; font-weight: 650; object-fit: cover; }
+/* Le nom reste lu à voix haute ; l'avatar suffit à l'œil. */
+[data-style="lumiere"] .app-login { display: block; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ── Étapes : une capsule blanche ── */
+[data-style="lumiere"] .step-nav {
+  display: flex; align-items: center; gap: 2px; margin: 0; padding: 5px; border-radius: 28px; background: var(--bg2);
+  box-shadow: 0 0 0 1px var(--border), 0 14px 30px -22px rgba(0, 0, 0, 0.5);
+}
+[data-style="lumiere"] .step {
+  gap: 9px; min-height: 40px; padding: 0 17px 0 8px; border: 0; border-radius: 20px; background: transparent; box-shadow: none;
+  white-space: nowrap; transition: background 0.15s;
+}
+[data-style="lumiere"] .step:hover:not(:disabled, [aria-current="step"]) { background: var(--bg); }
+[data-style="lumiere"] .step[aria-current="step"] { background: var(--bg3); }
+[data-style="lumiere"] .step:disabled { opacity: 1; }
+[data-style="lumiere"] .step-num { width: 26px; height: 26px; border-radius: 50%; background: var(--bg3); color: var(--text); font-size: 13px; font-weight: 650; }
+[data-style="lumiere"] .step-num svg { width: 14px; height: 14px; }
+[data-style="lumiere"] .step-num[data-done] { background: color-mix(in srgb, var(--green) 12%, var(--bg2)); color: var(--green); }
+[data-style="lumiere"] .step[aria-current="step"] .step-num { background: var(--accent-fill); color: var(--on-accent); }
+[data-style="lumiere"] .step:disabled .step-num { background: transparent; box-shadow: inset 0 0 0 1px var(--border); color: var(--text3); }
+[data-style="lumiere"] .step-label { font-size: 14.5px; font-weight: 500; color: var(--text); }
+[data-style="lumiere"] .step[aria-current="step"] .step-label { font-weight: 600; }
+[data-style="lumiere"] .step:disabled .step-label { color: var(--text3); }
+[data-style="lumiere"] .step-hint { display: none; }
+
+/* ── Accueil ── */
+[data-style="lumiere"] .home-hero { padding: 52px 0 44px; border: 0; background: none; text-align: center; }
+[data-style="lumiere"] .home-hero > div { max-width: 1208px; }
+[data-style="lumiere"] .home-badge { margin: 0 0 14px; padding: 0; border: 0; background: none; font-size: 15px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text2); }
+[data-style="lumiere"] .home-title { font-size: clamp(38px, 5.2vw, 66px); font-weight: 700; letter-spacing: -0.04em; line-height: 1.05; text-wrap: balance; }
+[data-style="lumiere"] .home-title span { color: var(--text2); }
+[data-style="lumiere"] .home-lead { max-width: 680px; margin: 20px auto 0; font-size: 18px; line-height: 1.5; text-wrap: balance; }
+[data-style="lumiere"] .home-hardware { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 30px; max-width: 980px; margin: 44px auto 0; }
+[data-style="lumiere"] .home-arrow { width: 64px; color: var(--text2); }
+/* Aux étapes suivantes, l'outil arrive tout de suite. */
+[data-style="lumiere"] .app-shell:not([data-step="settings"]) .home-hero { padding: 26px 0 22px; }
+[data-style="lumiere"] .app-shell:not([data-step="settings"]) :is(.home-badge, .home-lead, .home-hardware, .home-title br) { display: none; }
+[data-style="lumiere"] .app-shell:not([data-step="settings"]) .home-title { font-size: clamp(22px, 2.6vw, 30px); letter-spacing: -0.03em; line-height: 1.15; }
+
+/* ── Contenu ── */
+[data-style="lumiere"] .app-main { display: flex; flex-direction: column; max-width: 1208px; padding-top: 0; padding-bottom: 40px; }
+[data-style="lumiere"] .step-panel { width: 100%; max-width: 1000px; }
+[data-style="lumiere"] .step-panel[data-step="upload"] { max-width: 820px; }
+[data-style="lumiere"] .step-panel[data-step="conversion"] { max-width: 1160px; }
+
+/* La souveraineté se lit après l'outil, en une ligne calme. */
+[data-style="lumiere"] .sov-slot { order: 1; margin: 52px 0 0; }
+[data-style="lumiere"] .sov { flex-direction: column; gap: 8px; padding: 0; border-radius: 0; background: none; color: var(--text2); text-align: center; }
+[data-style="lumiere"] .sov-icon { width: 22px; height: 22px; color: var(--text); }
+[data-style="lumiere"] .sov-title { font-size: 15.5px; font-weight: 650; letter-spacing: -0.01em; text-transform: none; color: var(--text); }
+[data-style="lumiere"] .sov-text { max-width: 720px; margin-top: 3px; font-size: 14.5px; color: var(--text2); text-wrap: balance; }
+[data-style="lumiere"] .sov-strong { color: var(--text); }
+[data-style="lumiere"] .app-footer { order: 2; margin-top: 32px; font-size: 13px; color: var(--text3); }
+
+@media (max-width: 1340px) { [data-style="lumiere"] .disk-label { display: none; } }
+/* La capsule passe sous la marque ; au défilement, elle seule reste en haut. */
+@media (max-width: 1040px) {
+  [data-style="lumiere"] .app-header { top: -56px; }
+  [data-style="lumiere"] .app-bar { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 8px; padding: 8px 16px 10px; }
+  [data-style="lumiere"] .step-nav { grid-row: 2; grid-column: 1 / -1; }
+  [data-style="lumiere"] .step { flex: 1 1 auto; justify-content: center; padding-inline: 10px; }
+}
+@media (max-width: 700px) {
+  [data-style="lumiere"] .home-hero { padding: 30px 0 34px; }
+  [data-style="lumiere"] .home-lead { margin-top: 14px; font-size: 16.5px; }
+  [data-style="lumiere"] .home-hardware { gap: 12px; margin-top: 30px; }
+  [data-style="lumiere"] .home-hardware .server-stack { gap: 3px; }
+  [data-style="lumiere"] .home-arrow { width: 30px; }
+  [data-style="lumiere"] .app-shell:not([data-step="settings"]) .home-hero { padding: 16px 0 18px; }
+  [data-style="lumiere"] .sov-slot { margin-top: 40px; }
+}
+@media (max-width: 480px) {
+  [data-style="lumiere"] .app-brand h1 { font-size: 15.5px; line-height: 1.1; white-space: normal; }
+  [data-style="lumiere"] .app-avatar { display: none; }
+  [data-style="lumiere"] .app-account { margin-left: 0; }
+  [data-style="lumiere"] .disk-pill { margin-right: 2px; padding-inline: 10px; }
+  [data-style="lumiere"] .home-badge { font-size: 13.5px; }
+  [data-style="lumiere"] .step-more { display: none; }
+  [data-style="lumiere"] .step { gap: 6px; padding-inline: 4px; }
+  [data-style="lumiere"] .step-num { width: 22px; height: 22px; }
+  [data-style="lumiere"] .step-label { font-size: 13px; letter-spacing: -0.01em; }
+}
+@media (max-width: 370px) {
+  [data-style="lumiere"] .step-num { display: none; }
+  [data-style="lumiere"] .disk-pill { padding-inline: 2px; background: none; }
+  [data-style="lumiere"] .disk-pill > [aria-hidden] { display: none; }
+}

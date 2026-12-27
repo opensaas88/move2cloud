@@ -91,28 +91,28 @@ export default function WindowsAssistant({ imageLabel, state, checked, onToggle,
   // Portail vers <body> : TaskMonitor est animé (transform), ce qui ferait
   // d'un `position: fixed` un positionnement relatif à sa carte.
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-navy/50"
+    <div className="win-veil fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-navy/50"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId}
         onKeyDown={onKeyDown}
-        className="w-full max-w-[720px] max-h-full flex flex-col bg-white border border-line rounded-2xl shadow-modal overflow-hidden">
+        className="assist w-full max-w-[720px] max-h-full flex flex-col bg-white border border-line rounded-2xl shadow-modal overflow-hidden">
 
         {/* En-tête marine */}
-        <div className="flex items-start justify-between gap-3 px-5 sm:px-[22px] py-[18px] bg-navy text-white">
+        <div className="assist-head flex items-start justify-between gap-3 px-5 sm:px-[22px] py-[18px] bg-navy text-white">
           <div className="min-w-0">
-            <p className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-brand-400">Assistant</p>
+            <p className="assist-eyebrow text-[11px] font-extrabold uppercase tracking-[0.1em] text-brand-400">Assistant</p>
             <h2 id={titleId} className="text-[19px] font-black tracking-tight">Migration d'une VM Windows</h2>
-            <p className="text-[12.5px] text-white/65 truncate">{imageLabel}</p>
+            <p className="assist-image text-[12.5px] text-white/65 truncate">{imageLabel}</p>
           </div>
           <button type="button" aria-label="Fermer" onClick={onClose}
-            className="text-white/70 hover:text-white rounded-lg p-1 -m-1">
+            className="assist-close text-white/70 hover:text-white rounded-lg p-1 -m-1">
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Stepper */}
         <div role="tablist" aria-label="Étapes de l'assistant"
-          className="flex px-3 sm:px-[22px] py-3 border-b border-line bg-surface-100">
+          className="assist-steps flex px-3 sm:px-[22px] py-3 border-b border-line bg-surface-100">
           {WINDOWS_STEPS.map((s, i) => {
             const on = i === step
             const done = !on && stepDone(i)
@@ -122,8 +122,8 @@ export default function WindowsAssistant({ imageLabel, state, checked, onToggle,
                 onClick={() => go(i)} onKeyDown={(e) => onTabKey(e, i)}
                 className={`flex-1 flex items-center gap-2.5 text-left text-xs text-muted min-w-0
                   ${i > 0 ? 'border-l border-line pl-2.5 sm:pl-3.5' : ''}`}>
-                <span className={`w-7 h-7 rounded-[9px] grid place-items-center font-black text-xs flex-none
-                  ${on ? 'bg-brand-500 text-white' : done ? 'bg-brand-50 text-brand-500' : 'bg-gray-200 text-gray-600'}`}>
+                <span className={`assist-num w-7 h-7 rounded-[9px] grid place-items-center font-black text-xs flex-none
+                  ${on ? 'bg-brand-500 text-white' : done ? 'tone-ok bg-brand-50 text-brand-500' : 'bg-gray-200 text-gray-600'}`}>
                   {done ? <Check className="w-3.5 h-3.5" strokeWidth={3} aria-label="terminée" /> : i + 1}
                 </span>
                 <span className="min-w-0">
@@ -137,12 +137,12 @@ export default function WindowsAssistant({ imageLabel, state, checked, onToggle,
 
         {/* Volet de l'étape */}
         <div role="tabpanel" id={`${uid}-pane-${step}`} aria-labelledby={`${uid}-tab-${step}`}
-          className="px-5 sm:px-[22px] py-[18px] overflow-auto flex-1 min-h-0">
-          <p className="text-[13px] text-muted mb-3"><Rich text={current.intro} /></p>
+          className="assist-body px-5 sm:px-[22px] py-[18px] overflow-auto flex-1 min-h-0">
+          <p className="assist-intro text-[13px] text-muted mb-3"><Rich text={current.intro} /></p>
 
           {current.items.map(it => (
             <label key={it.id}
-              className={`flex gap-3 px-3 py-[11px] mb-2 border border-line rounded-xl cursor-pointer hover:border-brand-200
+              className={`assist-item flex gap-3 px-3 py-[11px] mb-2 border border-line rounded-xl cursor-pointer hover:border-brand-200
                 ${it.blocking ? 'border-l-[3px] border-l-amber-500' : ''}`}>
               <input type="checkbox" checked={checked.includes(it.id)} onChange={() => onToggle(it.id)}
                 className="mt-[3px] w-4 h-4 flex-none accent-brand-fill" />
@@ -150,7 +150,7 @@ export default function WindowsAssistant({ imageLabel, state, checked, onToggle,
                 <b className="block text-[13.5px] text-gray-900">
                   {it.title}
                   {it.blocking && (
-                    <span className="inline-block ml-1.5 align-[1px] text-[10.5px] font-extrabold uppercase tracking-[0.04em]
+                    <span className="assist-flag inline-block ml-1.5 align-[1px] text-[10.5px] font-extrabold uppercase tracking-[0.04em]
                       px-1.5 rounded-[5px] bg-amber-100 text-amber-800">bloquant</span>
                   )}
                 </b>
@@ -161,19 +161,19 @@ export default function WindowsAssistant({ imageLabel, state, checked, onToggle,
 
           {current.id === 'reglages' && (
             <>
-              <dl className="grid grid-cols-[1fr_auto] sm:grid-cols-[180px_1fr_auto] border border-line rounded-xl overflow-hidden mb-3 text-[13px]">
+              <dl className="assist-settings grid grid-cols-[1fr_auto] sm:grid-cols-[180px_1fr_auto] border border-line rounded-xl overflow-hidden mb-3 text-[13px]">
                 {settingsRows(state).map((r, i) => (
                   <div key={r.key} className={`contents`}>
                     <dt className={`col-span-2 sm:col-span-1 px-3 py-2 font-bold text-muted bg-surface-100 ${i ? 'border-t border-line' : ''}`}>
                       {r.label}
                     </dt>
                     <dd className={`px-3 py-2 ${i ? 'sm:border-t border-line' : ''}`}><Rich text={r.value} /></dd>
-                    <dd className={`px-3 py-2 text-xs font-extrabold whitespace-nowrap ${r.warn ? 'text-amber-700' : 'text-brand-500'}
+                    <dd className={`px-3 py-2 text-xs font-extrabold whitespace-nowrap ${r.warn ? 'text-amber-700' : 'tone-ok text-brand-500'}
                       ${i ? 'sm:border-t border-line' : ''}`}>{r.status}</dd>
                   </div>
                 ))}
               </dl>
-              <div className="flex gap-2.5 px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-300 text-[12.5px] text-amber-900 mb-3">
+              <div className="assist-warning flex gap-2.5 px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-300 text-[12.5px] text-amber-900 mb-3">
                 <AlertTriangle className="w-4 h-4 flex-none mt-0.5" aria-hidden="true" />
                 <span>
                   Sans préparation virt-v2v, un Windows sur bus VirtIO ne démarre pas (écran bleu
@@ -185,7 +185,7 @@ export default function WindowsAssistant({ imageLabel, state, checked, onToggle,
                 <button type="button" className="btn btn-primary" onClick={apply}>
                   Appliquer les réglages recommandés
                 </button>
-                <span role="status" className="text-xs font-bold text-brand-600">
+                <span role="status" className="assist-applied tone-ok text-xs font-bold text-brand-600">
                   {applied ? 'Réglages reportés dans le formulaire.' : ''}
                 </span>
               </div>
@@ -194,7 +194,7 @@ export default function WindowsAssistant({ imageLabel, state, checked, onToggle,
         </div>
 
         {/* Pied */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 sm:px-[22px] py-3.5 border-t border-line bg-surface-100">
+        <div className="assist-foot flex flex-wrap items-center justify-between gap-2.5 px-5 sm:px-[22px] py-3.5 border-t border-line bg-surface-100">
           <small className="text-xs text-muted">Progression gardée dans ce navigateur pour cette image.</small>
           <div className="flex gap-2">
             <button type="button" className="btn btn-secondary" onClick={() => go(step - 1)} disabled={step === 0}>

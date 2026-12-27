@@ -1,0 +1,173 @@
+/* Style Lumière : explorateur de buckets, fiche et assistant Windows.
+   Toute règle commence par [data-style="lumiere"] (docs/STYLES.md). */
+
+/* ── Étiquettes : niveau de contrôle, plateforme, format (aussi dans les tâches) ── */
+[data-style="lumiere"] .tag { border: 0; }
+[data-style="lumiere"] span.tag { flex: none; border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 550; line-height: 1.35; white-space: nowrap; }
+/* L'origine et le format renseignent, sans couleur. */
+[data-style="lumiere"] .tag-plain { background: var(--bg3); color: var(--text2); }
+
+/* ── Explorateur de buckets ── */
+[data-style="lumiere"] .buckets > * + * { margin-top: 16px; }
+[data-style="lumiere"] .buckets-bar { gap: 10px; }
+[data-style="lumiere"] .buckets-tool { justify-content: center; min-width: 46px; min-height: 46px; border: 0; border-radius: 999px; padding: 9px 18px; background: var(--bg3); color: var(--text); font-size: 14.5px; font-weight: 600; }
+[data-style="lumiere"] .buckets-tool:hover { background: var(--bg4); color: var(--text); }
+[data-style="lumiere"] .buckets-tool[aria-pressed="true"] { background: var(--accent-fill); color: var(--on-accent); }
+[data-style="lumiere"] .buckets-tool svg { width: 17px; height: 17px; color: inherit; }
+[data-style="lumiere"] .buckets-tool:last-child { padding: 0 14px; }
+[data-style="lumiere"] .buckets-path { gap: 0 4px; font-size: 14.5px; color: var(--text2); }
+[data-style="lumiere"] .buckets-path button { min-height: 40px; gap: 7px; border-radius: 10px; padding: 0 6px; color: inherit; }
+[data-style="lumiere"] .buckets-path button:first-child { margin-left: -6px; }
+[data-style="lumiere"] .buckets-path button:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+[data-style="lumiere"] .buckets-path > span:last-of-type:has(button) { color: var(--text); font-weight: 600; }
+[data-style="lumiere"] .buckets-path svg { width: 15px; height: 15px; color: var(--text3); }
+[data-style="lumiere"] .buckets-error { gap: 12px; border: 0; border-radius: 18px; padding: 14px 18px; font-size: 14.5px; line-height: 1.45; }
+[data-style="lumiere"] .buckets-error svg { width: 18px; height: 18px; }
+
+/* Une liste de lignes, sans cadre ni quadrillage. */
+[data-style="lumiere"] .buckets-list { max-height: min(560px, 70vh); margin-inline: -14px; border: 0; border-radius: 18px; }
+[data-style="lumiere"] .buckets-list > :not([hidden]) ~ :not([hidden]) { border: 0; }
+[data-style="lumiere"] .buckets-list > * + * { margin-top: 2px; }
+[data-style="lumiere"] .buckets-folder { min-height: 48px; gap: 14px; border-radius: 16px; padding: 8px 14px; font-size: 15px; font-weight: 550; color: var(--text); }
+[data-style="lumiere"] .buckets-folder:hover { background: var(--bg); }
+[data-style="lumiere"] .buckets-folder svg { width: 20px; height: 20px; flex: none; color: var(--text2); }
+[data-style="lumiere"] .buckets-all { min-height: 48px; gap: 14px; padding: 8px 14px; background: transparent; font-size: 14px; line-height: 1.45; color: var(--text2); }
+[data-style="lumiere"] .buckets-row { border-radius: 16px; padding: 8px 14px; font-size: 15px; line-height: 1.4; }
+[data-style="lumiere"] .buckets-row:hover { background: var(--bg); }
+[data-style="lumiere"] .buckets-row.is-selected { background: var(--bg3); }
+[data-style="lumiere"] .buckets-row.is-selected .tag { background: var(--bg2); }
+[data-style="lumiere"] .buckets-line { min-height: 40px; gap: 8px; }
+[data-style="lumiere"] .buckets-line > svg { display: none; }
+[data-style="lumiere"] .buckets-list input { position: relative; width: 20px; height: 20px; flex: none; margin: 0; }
+/* La case garde sa taille, sa zone sensible fait 44 px. */
+[data-style="lumiere"] .buckets-row input::before { content: ""; position: absolute; inset: -12px; }
+[data-style="lumiere"] .buckets-name { margin-left: 6px; font-weight: 550; color: var(--text); }
+[data-style="lumiere"] .buckets-size { width: 76px; font-size: 14.5px; color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+[data-style="lumiere"] .buckets-check { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; }
+[data-style="lumiere"] .buckets-check:hover { background: var(--bg4); }
+[data-style="lumiere"] .buckets-check svg { width: 19px; height: 19px; color: var(--text2); }
+[data-style="lumiere"] .buckets-check svg.tone-ok { color: var(--green); }
+[data-style="lumiere"] .buckets-check svg.is-refused { color: var(--red); }
+[data-style="lumiere"] .buckets-note { margin: 0 48px 8px 34px; font-size: 14px; line-height: 1.45; }
+/* Non migrable : lisible, en retrait. */
+[data-style="lumiere"] .buckets-row.is-blocked .buckets-name { font-weight: 400; color: var(--text3); text-decoration: none; }
+[data-style="lumiere"] .buckets-row.is-blocked .buckets-size { margin-right: 48px; color: var(--text3); }
+[data-style="lumiere"] .buckets-note:empty { display: none; }
+[data-style="lumiere"] .buckets-empty { padding: 34px 20px; font-size: 14.5px; line-height: 1.5; color: var(--text2); }
+[data-style="lumiere"] .buckets-more { min-height: 44px; border-radius: 999px; background: var(--bg3); font-size: 14.5px; font-weight: 600; }
+[data-style="lumiere"] .buckets-more:hover { background: var(--bg4); text-decoration: none; }
+
+/* Récapitulatif de la sélection */
+[data-style="lumiere"] .buckets-picked { border: 0; border-radius: 22px; padding: 14px 20px 18px; background: var(--bg); }
+[data-style="lumiere"] .buckets-picked-head { flex-wrap: wrap; gap: 0 16px; font-size: 15px; }
+[data-style="lumiere"] .buckets-picked-head button { min-width: 40px; min-height: 40px; font-size: 14.5px; color: var(--text); text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 4px; }
+[data-style="lumiere"] .buckets-picked-head button:hover { text-decoration-color: currentColor; }
+[data-style="lumiere"] .buckets-chip { display: block; position: relative; max-width: 100%; border: 0; border-radius: 20px; padding: 10px 42px 10px 14px; line-height: 20px; background: var(--bg2); color: var(--text); font-size: 14px; overflow-wrap: anywhere; }
+[data-style="lumiere"] .buckets-chip > span { color: var(--text2); }
+[data-style="lumiere"] .buckets-chip.is-refused { background: rgb(var(--p-red-50)); color: var(--red); }
+[data-style="lumiere"] .buckets-chip.is-refused > span { color: inherit; }
+[data-style="lumiere"] .buckets-chip button { position: absolute; top: 0; right: 0; display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; color: var(--text2); }
+[data-style="lumiere"] .buckets-chip button:hover { color: var(--red); }
+[data-style="lumiere"] .buckets-chip button svg { width: 15px; height: 15px; }
+
+/* ── Fiche Windows, dans le formulaire ── */
+[data-style="lumiere"] .win-sheet { border: 0; border-radius: 24px; padding: 22px 24px 24px; background: var(--bg); }
+[data-style="lumiere"] .win-title { gap: 10px; font-size: 18px; font-weight: 650; letter-spacing: -0.015em; color: var(--text); }
+[data-style="lumiere"] .win-title svg { width: 20px; height: 20px; }
+[data-style="lumiere"] .win-lede { margin: 6px 0 16px; font-size: 14.5px; color: var(--text2); }
+[data-style="lumiere"] .win-sheet .btn-secondary:not(:hover) { background: var(--bg2); }
+[data-style="lumiere"] .win-sheet ul { gap: 8px; margin-bottom: 18px; }
+[data-style="lumiere"] .win-chip { gap: 6px; border: 0; padding: 5px 12px; font-size: 13.5px; font-weight: 550; }
+[data-style="lumiere"] .win-chip.tone-ok { background: rgb(var(--p-brand-50)); }
+[data-style="lumiere"] .win-progress { gap: 14px; margin-bottom: 20px; font-size: 14px; font-weight: 550; color: var(--text); font-variant-numeric: tabular-nums; }
+[data-style="lumiere"] .win-progress [role="progressbar"] { height: 4px; background: var(--bg4); }
+[data-style="lumiere"] .win-blocked { margin-top: 14px; font-size: 14px; }
+
+/* ── Assistant Windows ── */
+[data-style="lumiere"] .win-veil { background: rgba(0, 0, 0, 0.45); color: #ffffff; }
+[data-style="lumiere"][data-theme="dark"] .win-veil { background: rgba(0, 0, 0, 0.65); }
+[data-style="lumiere"] .win-veil > svg { color: inherit; }
+[data-style="lumiere"] .assist { max-width: 780px; border: 0; border-radius: 32px; background: var(--bg2); color: var(--text); box-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.5); }
+[data-style="lumiere"] .assist-head { padding: 28px 24px 0 34px; background: transparent; color: var(--text); }
+[data-style="lumiere"] .assist-eyebrow { font-size: 14px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text2); }
+[data-style="lumiere"] .assist-head h2 { margin: 2px 0 4px; font-size: 26px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.15; }
+[data-style="lumiere"] .assist-image { font-size: 14.5px; color: var(--text2); }
+[data-style="lumiere"] .assist-close { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin: -4px 0 0; border-radius: 50%; padding: 0; background: var(--bg3); color: var(--text); }
+[data-style="lumiere"] .assist-close:hover { background: var(--bg4); color: var(--text); }
+
+/* Étapes : une capsule, comme `.seg`. */
+[data-style="lumiere"] .assist-steps { gap: 2px; margin: 20px 34px 10px; border: 0; border-radius: 26px; padding: 4px; background: var(--bg3); }
+[data-style="lumiere"] .assist-steps button { min-height: 54px; gap: 11px; border: 0; border-radius: 22px; padding: 7px 14px; font-size: 13px; line-height: 1.3; color: var(--text2); }
+[data-style="lumiere"] .assist-steps button b { font-size: 14.5px; font-weight: 600; color: inherit; }
+[data-style="lumiere"] .assist-steps button[aria-selected="true"] { background: var(--bg2); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); }
+[data-style="lumiere"][data-theme="dark"] .assist-steps button[aria-selected="true"] { background: var(--bg4); }
+[data-style="lumiere"] .assist-steps button[aria-selected="true"] b { color: var(--text); }
+[data-style="lumiere"] .assist-num { width: 28px; height: 28px; border-radius: 50%; font-size: 13.5px; font-weight: 650; }
+[data-style="lumiere"] .assist-steps button[aria-selected="false"] .assist-num:not(.tone-ok) { background: var(--bg4); color: var(--text); }
+
+[data-style="lumiere"] .assist-num.tone-ok { background: var(--bg2); }
+
+[data-style="lumiere"] .assist-body { padding: 12px 34px 26px; }
+[data-style="lumiere"] .assist-intro { margin-bottom: 12px; font-size: 15px; line-height: 1.5; color: var(--text2); }
+[data-style="lumiere"] .assist-item { gap: 16px; margin: 0 -14px 2px; border: 0; border-radius: 18px; padding: 13px 14px; }
+[data-style="lumiere"] .assist-item:hover { background: var(--bg); }
+[data-style="lumiere"] .assist-item input { width: 20px; height: 20px; margin-top: 1px; }
+[data-style="lumiere"] .assist code { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+[data-style="lumiere"] .assist-item b { font-size: 15.5px; font-weight: 600; }
+[data-style="lumiere"] .assist-item b + span { display: block; margin-top: 3px; font-size: 14.5px; line-height: 1.5; color: var(--text2); }
+[data-style="lumiere"] .assist-item b + span b { display: inline; font-size: inherit; }
+[data-style="lumiere"] .assist-flag { margin-left: 10px; border-radius: 999px; padding: 2px 10px; font-size: 13px; font-weight: 550; letter-spacing: 0; text-transform: none; vertical-align: 1px; }
+
+/* Réglages : libellé, valeur, état. */
+[data-style="lumiere"] .assist-settings { display: block; margin-bottom: 18px; border: 0; border-radius: 0; font-size: 15px; }
+[data-style="lumiere"] .assist-settings > div { display: grid; grid-template-columns: 190px 1fr auto; align-items: baseline; gap: 4px 18px; padding: 14px 0; }
+[data-style="lumiere"] .assist-settings > div + div { border-top: 1px solid var(--rule); }
+[data-style="lumiere"] .assist-settings :is(dt, dd) { border: 0; padding: 0; background: transparent; }
+[data-style="lumiere"] .assist-settings dt { grid-column: auto; font-weight: 400; color: var(--text2); }
+[data-style="lumiere"] .assist-settings dd { font-weight: 550; }
+[data-style="lumiere"] .assist-settings dd:last-child { font-size: 14px; font-weight: 600; }
+[data-style="lumiere"] .assist-warning { gap: 12px; margin-bottom: 20px; border: 0; border-radius: 18px; padding: 14px 18px; font-size: 14.5px; line-height: 1.5; }
+[data-style="lumiere"] .assist-applied { font-size: 14px; font-weight: 550; }
+
+[data-style="lumiere"] .assist-foot { gap: 12px 20px; border-color: var(--rule); padding: 16px 24px 20px 34px; background: transparent; }
+[data-style="lumiere"] .assist-foot small { flex: 1 1 200px; font-size: 13.5px; color: var(--text2); }
+
+@media (max-width: 700px) {
+  /* Le nom prend sa ligne ; étiquettes et taille passent dessous. */
+  [data-style="lumiere"] .buckets-bar > div { flex-basis: 100%; }
+  [data-style="lumiere"] .buckets-tool:not(:last-child) { flex: 1; }
+  [data-style="lumiere"] .buckets .seg { flex-wrap: wrap; }
+  [data-style="lumiere"] .buckets .seg > button { flex: 1 1 auto; padding-inline: 2px; font-size: 13.5px; white-space: nowrap; }
+  [data-style="lumiere"] .buckets-line { flex-wrap: wrap; gap: 2px 8px; padding-left: 34px; }
+  [data-style="lumiere"] .buckets-line input { margin-left: -34px; }
+  [data-style="lumiere"] .buckets-name { flex: 1 1 calc(100% - 62px); margin-left: 6px; white-space: normal; overflow-wrap: anywhere; }
+  [data-style="lumiere"] .buckets-check { order: 1; }
+  [data-style="lumiere"] .buckets-line .tag { order: 2; }
+  [data-style="lumiere"] .buckets-size { order: 3; width: auto; margin-left: auto; padding-right: 10px; }
+  [data-style="lumiere"] .buckets-row.is-blocked .buckets-size { margin-right: 0; }
+  [data-style="lumiere"] .buckets-note { margin: 8px 8px 6px 34px; }
+  [data-style="lumiere"] .buckets-picked { padding: 12px 16px 16px; }
+
+  [data-style="lumiere"] .win-sheet { padding: 20px 18px; }
+  [data-style="lumiere"] .win-sheet .btn { flex: 1 1 100%; }
+
+  /* Feuille presque plein écran. */
+  [data-style="lumiere"] .win-veil { padding: 8px; }
+  [data-style="lumiere"] .assist { height: 100%; border-radius: 26px; }
+  [data-style="lumiere"] .assist-head { padding: 20px 14px 0 20px; }
+  [data-style="lumiere"] .assist-head h2 { font-size: 22px; }
+  [data-style="lumiere"] .assist-steps { margin: 16px 12px 8px; }
+  [data-style="lumiere"] .assist-steps button { flex-direction: column; justify-content: flex-start; gap: 5px; padding: 8px 4px; text-align: center; }
+  [data-style="lumiere"] .assist-steps button b { font-size: 13px; line-height: 1.25; }
+  [data-style="lumiere"] .assist-num { width: 24px; height: 24px; font-size: 13px; }
+  [data-style="lumiere"] .assist-body { padding: 10px 20px 18px; }
+  [data-style="lumiere"] .assist-flag { display: table; margin: 5px 0 2px; }
+  [data-style="lumiere"] .assist-item { gap: 14px; margin-inline: -10px; padding: 12px 10px; }
+  [data-style="lumiere"] .assist-item code { overflow-wrap: anywhere; }
+  [data-style="lumiere"] .assist-settings > div { grid-template-columns: 1fr auto; }
+  [data-style="lumiere"] .assist-settings dd:last-child { grid-area: 1 / 2; }
+  [data-style="lumiere"] .assist-settings dd:nth-child(2) { grid-column: 1 / -1; }
+  [data-style="lumiere"] .assist-foot { padding: 12px 14px 14px; }
+  [data-style="lumiere"] .assist-foot small { flex-basis: 100%; padding-inline: 6px; font-size: 13px; }
+  [data-style="lumiere"] .assist-foot > div, [data-style="lumiere"] .assist-foot .btn { flex: 1; }
+}

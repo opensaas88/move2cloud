@@ -1,0 +1,128 @@
+/* Style Lumière : profils, accès S3 et OpenStack, notifications, upload.
+   Toute règle commence par [data-style="lumiere"] (docs/STYLES.md). */
+
+/* ── Configuration : une grille, les deux accès côte à côte ── */
+[data-style="lumiere"] .step-config { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+/* `:not([hidden])` : même poids que `space-y-5`, dont les marges doublent la grille. */
+[data-style="lumiere"] .step-config > :not([hidden]) { margin: 0; }
+@media (min-width: 960px) {
+  [data-style="lumiere"] .step-config { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  [data-style="lumiere"] .step-config > :not(.cfg-access) { grid-column: 1 / -1; }
+}
+
+[data-style="lumiere"] .cfg-icon { display: none; }
+[data-style="lumiere"] .cfg-title { font-size: 20px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.25; }
+[data-style="lumiere"] .cfg-sub { margin-top: 5px; font-size: 14.5px; line-height: 1.4; color: var(--text2); }
+[data-style="lumiere"] .cfg-hint { font-size: 14px; line-height: 1.45; color: var(--text2); }
+[data-style="lumiere"] .cfg-head { gap: 16px; padding: 26px 28px; }
+[data-style="lumiere"] .cfg-head:hover { background: transparent; }
+[data-style="lumiere"] .cfg-head:hover .cfg-chevron { color: var(--text); }
+/* La carte rogne ce qui dépasse : l'anneau de focus se dessine à l'intérieur. */
+[data-style="lumiere"] .cfg-head:focus-visible { outline-offset: -4px; border-radius: 30px; }
+[data-style="lumiere"] .cfg-status { width: 22px; height: 22px; }
+[data-style="lumiere"] .cfg-chevron { width: 20px; height: 20px; color: var(--text3); }
+[data-style="lumiere"] .cfg-body { padding: 0 28px 28px; border: 0; }
+[data-style="lumiere"] .cfg-fields { gap: 18px 16px; padding-top: 0; }
+[data-style="lumiere"] .cfg-access .cfg-body > .btn { min-height: 48px; margin-top: 22px; font-size: 15px; }
+[data-style="lumiere"] .cfg-error { padding: 12px 16px; border: 0; border-radius: 16px; font-size: 14.5px; line-height: 1.45; }
+
+/* Boutons sans classe `btn` : capsule claire, noire pour l'enregistrement. */
+[data-style="lumiere"] .cfg-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 9px 20px; border: 0; border-radius: 999px;
+  background: var(--bg3); color: var(--text); font-size: 14.5px; font-weight: 600;
+}
+[data-style="lumiere"] .cfg-btn:hover:not(:disabled) { background: var(--bg4); color: var(--text); }
+[data-style="lumiere"] .cfg-btn-main { background: var(--accent-fill); color: var(--on-accent); }
+[data-style="lumiere"] .cfg-btn-main:hover:not(:disabled) { background: var(--accent-hover); color: var(--on-accent); }
+[data-style="lumiere"] .cfg-btn:disabled { opacity: 1; background: var(--bg3); color: var(--text3); }
+[data-style="lumiere"] .cfg-btn svg { width: 16px; height: 16px; }
+
+/* Profils client */
+[data-style="lumiere"] .profiles { padding: 26px 28px 28px; }
+[data-style="lumiere"] .profiles > * + .flex { margin-top: 20px; }
+[data-style="lumiere"] .profile-chip {
+  gap: 9px; min-height: 46px; padding: 3px 20px; border: 0; border-radius: 999px; background: var(--bg); color: var(--text); font-size: 15px; font-weight: 550;
+}
+[data-style="lumiere"] .profile-chip:hover:not(:disabled) { background: var(--bg3); }
+[data-style="lumiere"] .profile-chip[aria-pressed="true"] { background: var(--accent-fill); color: var(--on-accent); }
+[data-style="lumiere"] .profile-chip > span:first-of-type { overflow-wrap: anywhere; text-align: left; }
+[data-style="lumiere"] .profile-chip > svg:first-child { width: 16px; height: 16px; flex: none; }
+[data-style="lumiere"] .profile-dot { flex: none; width: 8px; height: 8px; }
+[data-style="lumiere"] .profile-dot.is-ready { background: var(--green); }
+/* Sur la capsule de l'actif, le vert prend la nuance du fond opposé. */
+[data-style="lumiere"] .profile-chip[aria-pressed="true"] .profile-dot.is-ready { background: #35c46a; }
+[data-style="lumiere"][data-theme="dark"] .profile-chip[aria-pressed="true"] .profile-dot.is-ready { background: #17693a; }
+/* La corbeille est un svg cliquable : ses marges intérieures font la cible. */
+[data-style="lumiere"] .profile-chip .profile-delete { flex: none; width: 40px; height: 40px; margin: 0 -17px 0 -5px; padding: 11.5px; border-radius: 50%; color: var(--text3); }
+[data-style="lumiere"] .profile-chip .profile-delete:hover { background: var(--bg4); color: var(--red); }
+[data-style="lumiere"] .profile-chip[aria-pressed="true"] .profile-delete { color: inherit; }
+[data-style="lumiere"] .profile-chip[aria-pressed="true"] .profile-delete:hover { background: color-mix(in srgb, var(--on-accent) 20%, transparent); color: inherit; }
+/* Les marges du champ portent déjà un !important dans les classes utilitaires. */
+[data-style="lumiere"] .profile-name { width: 200px; margin-right: 4px; padding: 10px 18px !important; border-radius: 999px; }
+
+/* Identifiants enregistrés : une ligne posée sur la page, sans carte. */
+[data-style="lumiere"] .cfg-session { padding: 0 0 0 28px; background: transparent; }
+[data-style="lumiere"] .cfg-session > div { font-size: 15px; color: var(--text2); }
+[data-style="lumiere"] .cfg-session > div svg { width: 20px; height: 20px; }
+
+/* Notifications */
+[data-style="lumiere"] .cfg-actions { padding-top: 8px; }
+[data-style="lumiere"] .cfg-actions .cfg-btn { min-width: 150px; min-height: 48px; font-size: 15px; }
+[data-style="lumiere"] .cfg-actions .cfg-btn-main { flex: none; }
+
+/* ── Upload ── */
+/* Sans fichier, la zone est elle-même la carte ; avec, elle devient une ligne. */
+[data-style="lumiere"] .step-upload { padding: 28px; }
+[data-style="lumiere"] .step-upload:not(.has-file) { padding: 0; border-radius: 0; background: transparent; }
+[data-style="lumiere"] .upload-zone { padding: 0; border: 0; background: transparent; cursor: default; }
+[data-style="lumiere"] .step-upload:not(.has-file) .upload-zone {
+  padding: 84px 40px 88px; border: 1.5px dashed var(--accent-line); border-radius: 30px; background: var(--bg2); cursor: pointer;
+}
+[data-style="lumiere"] .step-upload:not(.has-file) .upload-zone:hover { border-color: var(--text3); }
+[data-style="lumiere"] .step-upload:not(.has-file) .upload-zone.is-over { border: 1.5px solid var(--text); background: var(--bg3); }
+[data-style="lumiere"] .has-file .upload-zone.is-over { border-radius: 20px; background: var(--bg3); box-shadow: 0 0 0 10px var(--bg3); }
+[data-style="lumiere"] .upload-zone .upload-icon { width: 76px; height: 76px; border-radius: 50%; background: var(--bg); box-shadow: none; }
+[data-style="lumiere"] .upload-zone .upload-icon svg { width: 28px; height: 28px; color: var(--text); }
+[data-style="lumiere"] .upload-title { max-width: 30em; margin: 26px auto 0; font-size: 20px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.35; color: var(--text); text-wrap: balance; }
+[data-style="lumiere"] .upload-title span { white-space: nowrap; }
+[data-style="lumiere"] .upload-sub { margin-top: 10px; font-size: 15px; line-height: 1.45; color: var(--text2); text-wrap: balance; }
+
+[data-style="lumiere"] .upload-zone > .flex { gap: 16px; }
+[data-style="lumiere"] .upload-zone > .flex > .flex { gap: 16px; min-width: 0; }
+[data-style="lumiere"] .upload-disk { flex: none; width: 54px; height: 54px; border-radius: 18px; background: var(--bg); }
+[data-style="lumiere"] .upload-disk svg { width: 24px; height: 24px; }
+[data-style="lumiere"] .upload-name { font-size: 18px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.3; overflow-wrap: anywhere; }
+[data-style="lumiere"] .upload-meta { margin-top: 3px; font-size: 14.5px; line-height: 1.4; color: var(--text2); }
+[data-style="lumiere"] .upload-clear { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--bg3); color: var(--text); }
+[data-style="lumiere"] .upload-clear:hover { background: var(--bg4); color: var(--text); }
+[data-style="lumiere"] .upload-clear svg { width: 18px; height: 18px; }
+
+[data-style="lumiere"] .step-upload .btn-cta { margin-top: 26px; text-align: left; line-height: 1.25; }
+/* La flèche de la capsule suffit. */
+[data-style="lumiere"] .step-upload .btn-cta svg { display: none; }
+
+[data-style="lumiere"] .step-upload .upload-progress { margin-top: 24px; }
+[data-style="lumiere"] .upload-state { min-height: 44px; font-size: 16px; font-variant-numeric: tabular-nums; }
+[data-style="lumiere"] .upload-state > span { font-weight: 600; color: var(--text); }
+[data-style="lumiere"] .upload-bar { height: 6px; background: var(--bg3); }
+[data-style="lumiere"] .upload-bar > .is-running { background: var(--text); }
+[data-style="lumiere"] .upload-rate { padding-top: 4px; font-size: 15px; color: var(--text2); font-variant-numeric: tabular-nums; }
+[data-style="lumiere"] .upload-note { gap: 11px; padding: 14px 18px; border: 0; border-radius: 18px; font-size: 14.5px; line-height: 1.45; }
+[data-style="lumiere"] .upload-note svg { width: 19px; height: 19px; margin-top: 1px; }
+[data-style="lumiere"] .upload-note span { min-width: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 700px) {
+  [data-style="lumiere"] .step-config { gap: 16px; }
+  [data-style="lumiere"] .cfg-head { padding: 22px 20px; }
+  [data-style="lumiere"] .cfg-body { padding: 0 20px 22px; }
+  [data-style="lumiere"] .cfg-fields { grid-template-columns: minmax(0, 1fr); }
+  [data-style="lumiere"] .cfg-fields > * { grid-column: auto; }
+  [data-style="lumiere"] .profiles { padding: 22px 20px; }
+  [data-style="lumiere"] .cfg-session { padding: 0 0 0 12px; }
+  [data-style="lumiere"] .cfg-session > div { font-size: 14.5px; line-height: 1.35; }
+  [data-style="lumiere"] .cfg-actions .cfg-btn { flex: 1; min-width: 0; }
+  [data-style="lumiere"] .step-upload { padding: 20px; }
+  [data-style="lumiere"] .step-upload:not(.has-file) .upload-zone { padding: 52px 22px 56px; border-radius: 28px; }
+  [data-style="lumiere"] .upload-title { font-size: 18px; }
+  [data-style="lumiere"] .step-upload .btn-cta { padding-left: 22px; font-size: 15.5px; }
+}

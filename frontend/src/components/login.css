@@ -606,3 +606,28 @@
     animation: none;
   }
 }
+
+/* ---------- Bascules de style (StyleToggles), coin haut droit ----------
+   Hors du flux : rien ne bouge dans l'écran. */
+.cm-login-switch {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 1;
+}
+.cm-login-switch .style-toggle {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
+/* Sous 900 px, le coin est sur le panneau vert : icône et focus en blanc. */
+@media (max-width: 899.98px) {
+  .cm-login-switch .style-toggle:not(:hover) {
+    color: var(--c-on-brand);
+  }
+  .cm-login-switch .style-toggle:focus-visible {
+    outline-color: var(--c-on-brand);
+  }
+}

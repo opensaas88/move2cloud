@@ -58,10 +58,10 @@ function Field({ label, name, value, onChange, type = 'text', placeholder, mono 
 
 // ── Icône de statut ───────────────────────
 function StatusBadge({ status }) {
-  if (status === 'loading') return <Loader2 className="w-4 h-4 text-brand-500 animate-spin" />
-  if (status === 'ok')      return <CheckCircle2 className="w-4 h-4 text-brand-500" />
-  if (status === 'error')   return <XCircle className="w-4 h-4 text-red-500" />
-  return <div className="w-4 h-4 rounded-full border-2 border-gray-200" />
+  if (status === 'loading') return <Loader2 className="cfg-status w-4 h-4 text-brand-500 animate-spin" />
+  if (status === 'ok')      return <CheckCircle2 className="cfg-status tone-ok w-4 h-4 text-brand-500" />
+  if (status === 'error')   return <XCircle className="cfg-status w-4 h-4 text-red-500" />
+  return <div className="cfg-status w-4 h-4 rounded-full border-2 border-gray-200" />
 }
 
 /**
@@ -204,22 +204,22 @@ export default function Settings({ onConfigured, onProfileChange }) {
   }
 
   return (
-    <div className="space-y-5 animate-slide-up">
+    <div className="step-config space-y-5 animate-slide-up">
       {/* ── Sélecteur de profil client (multi-tenant MSP) ── */}
       <ProfileSelector onProfileChange={handleProfileChange} />
 
       {/* ── Bandeau déconnexion (visible une fois des identifiants enregistrés) ── */}
       {(s3Status === 'ok' || ovhStatus === 'ok') && (
-        <div className="card px-5 py-3 flex items-center justify-between gap-3">
+        <div className="cfg-session card px-5 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-sm text-gray-600">
-            <CheckCircle2 className="w-4 h-4 text-brand-500 flex-shrink-0" />
+            <CheckCircle2 className="tone-ok w-4 h-4 text-brand-500 flex-shrink-0" />
             <span>Identifiants enregistrés pour ce profil.</span>
           </div>
           <button
             onClick={handleDisconnect}
             disabled={disconnecting}
             title="Effacer les identifiants pour les resaisir"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold
+            className="cfg-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold
               border border-gray-200 text-gray-600 hover:bg-gray-50 hover:border-gray-300
               disabled:opacity-40 transition-colors flex-shrink-0"
           >
@@ -232,29 +232,29 @@ export default function Settings({ onConfigured, onProfileChange }) {
       )}
 
       {/* ── Section Object Storage ────────────── */}
-      <section className="card overflow-hidden">
+      <section className="cfg-card cfg-access card overflow-hidden">
         <button
           onClick={() => setS3Open(!s3Open)}
-          className="w-full flex items-center justify-between px-5 py-4 hover:bg-gray-50/60 transition-colors"
+          className="cfg-head w-full flex items-center justify-between px-5 py-4 hover:bg-gray-50/60 transition-colors"
         >
           <div className="flex items-center gap-3.5">
-            <div className="icon-badge w-10 h-10 bg-accent-50 border border-accent-100">
+            <div className="cfg-icon icon-badge w-10 h-10 bg-accent-50 border border-accent-100">
               <CloudCog className="w-5 h-5 text-accent-500" />
             </div>
             <div className="text-left">
-              <h3 className="text-[15px] font-black tracking-tight text-gray-900">OVH Object Storage</h3>
-              <p className="text-xs text-gray-400">Stockage S3-compatible — SBG / RBX / GRA</p>
+              <h3 className="cfg-title text-[15px] font-black tracking-tight text-gray-900">OVH Object Storage</h3>
+              <p className="cfg-sub text-xs text-gray-400">Stockage S3-compatible — SBG / RBX / GRA</p>
             </div>
           </div>
           <div className="flex items-center gap-2.5">
             <StatusBadge status={s3Status} />
-            <ChevronDown className={`w-4 h-4 text-gray-300 transition-transform ${s3Open ? '' : '-rotate-90'}`} />
+            <ChevronDown className={`cfg-chevron w-4 h-4 text-gray-300 transition-transform ${s3Open ? '' : '-rotate-90'}`} />
           </div>
         </button>
 
         {s3Open && (
-          <div className="px-5 pb-5 space-y-3.5 border-t border-gray-100">
-            <div className="pt-4 grid grid-cols-2 gap-3.5">
+          <div className="cfg-body px-5 pb-5 space-y-3.5 border-t border-gray-100">
+            <div className="cfg-fields pt-4 grid grid-cols-2 gap-3.5">
               <Field label="Access Key" name="access_key" value={s3.access_key}
                      onChange={handleS3Change} placeholder="0a1b2c3d4e5f…" mono />
               <Field label="Secret Key" name="secret_key" value={s3.secret_key}
@@ -281,7 +281,7 @@ export default function Settings({ onConfigured, onProfileChange }) {
             </div>
 
             {s3Error && (
-              <p className="text-xs text-red-500 bg-red-50 border border-red-100 px-3 py-2 rounded-lg">{s3Error}</p>
+              <p className="cfg-error text-xs text-red-500 bg-red-50 border border-red-100 px-3 py-2 rounded-lg">{s3Error}</p>
             )}
 
             <button
@@ -296,29 +296,29 @@ export default function Settings({ onConfigured, onProfileChange }) {
       </section>
 
       {/* ── Section OVH OpenStack ─────────────── */}
-      <section className="card overflow-hidden">
+      <section className="cfg-card cfg-access card overflow-hidden">
         <button
           onClick={() => setOvhOpen(!ovhOpen)}
-          className="w-full flex items-center justify-between px-5 py-4 hover:bg-gray-50/60 transition-colors"
+          className="cfg-head w-full flex items-center justify-between px-5 py-4 hover:bg-gray-50/60 transition-colors"
         >
           <div className="flex items-center gap-3.5">
-            <div className="icon-badge w-10 h-10 bg-ovh-50 border border-indigo-100">
+            <div className="cfg-icon icon-badge w-10 h-10 bg-ovh-50 border border-indigo-100">
               <ShieldCheck className="w-5 h-5 text-ovh-light" />
             </div>
             <div className="text-left">
-              <h3 className="text-[15px] font-black tracking-tight text-gray-900">OVHcloud OpenStack</h3>
-              <p className="text-xs text-gray-400">Glance — catalogue d'images</p>
+              <h3 className="cfg-title text-[15px] font-black tracking-tight text-gray-900">OVHcloud OpenStack</h3>
+              <p className="cfg-sub text-xs text-gray-400">Glance — catalogue d'images</p>
             </div>
           </div>
           <div className="flex items-center gap-2.5">
             <StatusBadge status={ovhStatus} />
-            <ChevronDown className={`w-4 h-4 text-gray-300 transition-transform ${ovhOpen ? '' : '-rotate-90'}`} />
+            <ChevronDown className={`cfg-chevron w-4 h-4 text-gray-300 transition-transform ${ovhOpen ? '' : '-rotate-90'}`} />
           </div>
         </button>
 
         {ovhOpen && (
-          <div className="px-5 pb-5 space-y-3.5 border-t border-gray-100">
-            <div className="pt-4 grid grid-cols-2 gap-3.5">
+          <div className="cfg-body px-5 pb-5 space-y-3.5 border-t border-gray-100">
+            <div className="cfg-fields pt-4 grid grid-cols-2 gap-3.5">
               <div className="col-span-2">
                 <Field label="URL d'authentification" name="auth_url" value={ovh.auth_url}
                        onChange={handleOvhChange} mono />
@@ -334,7 +334,7 @@ export default function Settings({ onConfigured, onProfileChange }) {
             </div>
 
             {ovhError && (
-              <p className="text-xs text-red-500 bg-red-50 border border-red-100 px-3 py-2 rounded-lg">{ovhError}</p>
+              <p className="cfg-error text-xs text-red-500 bg-red-50 border border-red-100 px-3 py-2 rounded-lg">{ovhError}</p>
             )}
 
             <button

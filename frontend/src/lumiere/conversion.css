@@ -1,0 +1,167 @@
+/* Style Lumière : disque de conversion, formulaire, tableau de bord, tâches.
+   Toute règle commence par [data-style="lumiere"] (docs/STYLES.md). */
+
+/* Disposition : une colonne, puis formulaire et disque côte à côte. */
+[data-style="lumiere"] .conv { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+[data-style="lumiere"] .conv > :not([hidden]) { margin: 0; }
+[data-style="lumiere"] .conv > .card { padding: 30px 32px; }
+[data-style="lumiere"] .conv-title { font-size: 24px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.15; color: var(--text); text-transform: none; }
+[data-style="lumiere"] .conv-title > :is(svg, .icon-badge) { display: none; }
+
+/* Disque de conversion */
+[data-style="lumiere"] .storage-path { margin-top: 8px; font-size: 14px; }
+[data-style="lumiere"] .storage-free { flex-wrap: wrap; gap: 0 10px; margin-top: 20px; font-size: 16px; }
+[data-style="lumiere"] .storage-free b { font-size: 60px; font-weight: 700; letter-spacing: -0.05em; line-height: 1.05; }
+[data-style="lumiere"] .gauge-track { height: 8px; margin: 18px 0 16px; border-radius: 4px; background: var(--bg3); }
+[data-style="lumiere"] .gauge-used { --c: #55555a; }
+[data-style="lumiere"] .gauge-running { --c: #e09a2b; }
+[data-style="lumiere"] .gauge-wanted { --c: #2f8f57; }
+[data-style="lumiere"] .gauge-need { background: #2f8f57; }
+[data-style="lumiere"][data-theme="dark"] .gauge-track { background: var(--bg4); }
+[data-style="lumiere"][data-theme="dark"] .gauge-used { --c: #a3a3ab; }
+[data-style="lumiere"][data-theme="dark"] .gauge-wanted { --c: #6fdc9a; }
+[data-style="lumiere"][data-theme="dark"] .gauge-need { background: #6fdc9a; }
+[data-style="lumiere"] .storage-legend { gap: 6px 18px; font-size: 14px; }
+[data-style="lumiere"] .legend-dot { padding-left: 16px; line-height: 1.4; }
+[data-style="lumiere"] .legend-dot::before { margin-left: -16px; border-radius: 50%; }
+[data-style="lumiere"] .storage-card .rows { margin-top: 18px; }
+[data-style="lumiere"] .storage-card .rows dd { min-width: min-content; overflow-wrap: anywhere; }
+
+/* Notes et avertissements : un fond doux, sans cadre. */
+[data-style="lumiere"] .conv-note { gap: 10px; padding: 14px 18px; border: 0; border-radius: 18px; font-size: 14.5px; line-height: 1.45; }
+[data-style="lumiere"] .conv-note code { padding: 0; background: none; color: inherit; }
+[data-style="lumiere"] .conv-note-info { background: rgb(var(--p-gray-50)); color: var(--text); }
+[data-style="lumiere"] .conv-note svg { width: 18px; height: 18px; margin-top: 1px; }
+[data-style="lumiere"] .conv-hint { font-size: 13.5px; line-height: 1.5; }
+[data-style="lumiere"] .conv-hint > .font-semibold { color: var(--text); }
+[data-style="lumiere"] .conv-block { font-size: 14.5px; font-weight: 550; text-align: left; }
+[data-style="lumiere"] .conv-props { padding-top: 0; }
+[data-style="lumiere"] .conv-props p { font-size: 13.5px; line-height: 1.55; text-align: left; overflow-wrap: anywhere; }
+[data-style="lumiere"] .conv-props p + p { margin-top: 8px; }
+
+/* Formulaire */
+[data-style="lumiere"] .conv-form > :not([hidden]) ~ :not([hidden]) { margin-top: 22px; }
+[data-style="lumiere"] .conv-form > .btn-cta { margin-top: 28px; }
+[data-style="lumiere"] .btn-cta svg:not(.animate-spin) { display: none; }
+[data-style="lumiere"] .conv-pair { gap: 22px 16px; align-items: end; }
+[data-style="lumiere"] .conv-refresh { display: grid; place-items: center; flex: none; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: var(--bg3); }
+[data-style="lumiere"] .conv-refresh:hover { background: var(--bg4); }
+[data-style="lumiere"] .conv-refresh svg { width: 17px; height: 17px; color: var(--text); }
+[data-style="lumiere"] .src-chips { gap: 8px; margin-top: 12px; }
+[data-style="lumiere"] .src-chips button { min-height: 40px; max-width: 100%; padding: 8px 16px; border: 0; border-radius: 20px; background: var(--bg3); color: var(--text); font-size: 14px; text-align: left; overflow-wrap: anywhere; }
+[data-style="lumiere"] .src-chips button:hover { background: var(--bg4); }
+[data-style="lumiere"] .src-chips button[aria-pressed="true"] { background: var(--accent-fill); color: var(--on-accent); font-weight: 600; }
+
+/* Liste du mode lot */
+[data-style="lumiere"] .pick-head { gap: 12px; }
+[data-style="lumiere"] .pick-head .conv-refresh { width: 40px; height: 40px; }
+[data-style="lumiere"] .pick-all { min-height: 40px; font-size: 14px; font-weight: 600; text-align: right; }
+[data-style="lumiere"] .pick-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; max-height: 330px; border: 0; border-radius: 0; }
+[data-style="lumiere"] .pick-row { min-height: 48px; padding: 8px 16px; gap: 12px; border: 0; border-radius: 15px; font-size: 14.5px; }
+[data-style="lumiere"] .pick-row:hover { background: var(--bg); }
+[data-style="lumiere"] .pick-row:has(:checked) { background: var(--bg3); font-weight: 600; }
+[data-style="lumiere"] .pick-row input { width: 19px; height: 19px; flex: none; }
+[data-style="lumiere"] .pick-row svg { display: none; }
+[data-style="lumiere"] .pick-row span { color: var(--text); }
+[data-style="lumiere"] .pick-row span:last-child { flex: none; color: var(--text2); font-weight: 400; font-variant-numeric: tabular-nums; }
+
+/* Tableau de bord */
+[data-style="lumiere"] .thin-bar { height: 5px; background: var(--bg3); }
+[data-style="lumiere"] .dash > :not([hidden]) ~ :not([hidden]) { margin-top: 20px; }
+[data-style="lumiere"] .dash-total { font-size: 16px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+[data-style="lumiere"] .dash-counts { text-align: left; }
+[data-style="lumiere"] .dash-counts > div { padding: 0; border: 0; border-radius: 0; background: none; }
+[data-style="lumiere"] .dash-counts > div > :first-child { font-size: 52px; font-weight: 700; letter-spacing: -0.045em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+[data-style="lumiere"] .dash-counts > [data-empty="true"] > :first-child { color: var(--text3); }
+[data-style="lumiere"] .dash-counts > div > :last-child { font-size: 14.5px; letter-spacing: 0; text-transform: none; color: var(--text2); }
+
+/* Tâches */
+[data-style="lumiere"] .task-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+[data-style="lumiere"] .task-list > :not([hidden]) { margin: 0; }
+[data-style="lumiere"] .task-list > .conv-title { grid-column: 1 / -1; padding: 20px 0 0; }
+[data-style="lumiere"] .task-card { container-type: inline-size; padding: 26px 28px; }
+[data-style="lumiere"] .task-card > :not([hidden]) ~ :not([hidden]) { margin-top: 18px; }
+[data-style="lumiere"] .task-head { align-items: flex-start; gap: 16px; }
+[data-style="lumiere"] .task-names { flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; font-size: 13.5px; }
+[data-style="lumiere"] .task-names > span { font-size: 13.5px; }
+[data-style="lumiere"] .task-names > .task-name { order: -1; flex: 0 0 100%; font-size: 18px; font-weight: 650; letter-spacing: -0.015em; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
+[data-style="lumiere"] .task-names > .task-platform { padding: 0; border: 0; background: none; color: var(--text2); }
+[data-style="lumiere"] .task-bucket { max-width: 16rem; }
+[data-style="lumiere"] .task-state { flex: none; font-size: 14.5px; line-height: 1.55; }
+
+/* Étapes du pipeline : une ligne fine relie les libellés. */
+[data-style="lumiere"] .task-steps { gap: 10px; }
+[data-style="lumiere"] .task-stage { flex: 1 1 auto; gap: 10px; }
+[data-style="lumiere"] .task-stage:last-child { flex: none; }
+[data-style="lumiere"] .task-stage:not(:last-child)::after { content: ""; flex: 1; min-width: 8px; height: 1px; background: var(--border); }
+[data-style="lumiere"] .task-arrow { display: none; }
+[data-style="lumiere"] .task-step { flex: none; padding: 0; background: none; font-size: 13.5px; font-weight: 550; }
+[data-style="lumiere"] .task-step svg { width: 16px; height: 16px; }
+[data-style="lumiere"] .task-message { margin-top: 10px; font-size: 14.5px; color: var(--text2); }
+
+/* Contrôles : des lignes, sans boîtes empilées. */
+[data-style="lumiere"] .task-checks { border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: none; }
+[data-style="lumiere"] .task-checks summary { flex-wrap: wrap; gap: 2px 10px; min-height: 48px; padding: 12px 0 0; font-size: 14.5px; color: var(--text); }
+[data-style="lumiere"] .task-checks summary > svg { display: none; }
+[data-style="lumiere"] .task-checks summary::after {
+  content: ""; width: 8px; height: 8px; margin: -4px 3px 0 4px; border: solid var(--text3); border-width: 0 1.8px 1.8px 0; transform: rotate(45deg);
+}
+[data-style="lumiere"] .task-checks[open] summary::after { margin-top: 4px; transform: rotate(225deg); }
+[data-style="lumiere"] .task-check-counts { gap: 12px; }
+[data-style="lumiere"] .task-checks:last-child:not([open]) { margin-bottom: -12px; }
+[data-style="lumiere"] .task-checks .task-check-counts > span { padding: 0; border: 0; background: none; font-size: 13.5px; font-weight: 550; }
+[data-style="lumiere"] .task-checks > div { padding: 6px 0 0; }
+[data-style="lumiere"] .task-checks .task-check-list > li { display: flex; gap: 12px; margin: 0; padding: 10px 0; border: 0; border-radius: 0; background: none; font-size: 14.5px; line-height: 1.45; color: var(--text); }
+[data-style="lumiere"] .task-checks .task-check-list > li + li { margin: 0; border-top: 1px solid var(--rule); }
+[data-style="lumiere"] .task-checks .task-check-list > li > span { flex: 0 0 70px; margin: 0; color: var(--text2); }
+[data-style="lumiere"] .task-checks .task-check-counts > [data-level="ok"],
+[data-style="lumiere"] .task-checks .task-check-list > [data-level="ok"] > span { color: var(--green); }
+[data-style="lumiere"] .task-checks .task-check-list > [data-level="warning"] > span { color: var(--amber); }
+[data-style="lumiere"] .task-checks .task-check-list > [data-level="error"] > span { color: var(--red); }
+
+/* Image importée et rapport */
+[data-style="lumiere"] .task-image { align-items: flex-start; color: var(--text); padding: 0; border: 0; background: none; font-size: 14.5px; overflow-wrap: anywhere; }
+[data-style="lumiere"] .task-image svg { color: var(--green); flex: none; width: 17px; height: 17px; margin-top: 2px; }
+[data-style="lumiere"] .task-foot { flex-wrap: wrap; gap: 10px; margin-top: 16px; font-size: 14px; }
+[data-style="lumiere"] .task-foot > span { font-size: 14px; }
+[data-style="lumiere"] .task-report { min-height: 42px; padding: 8px 18px; border: 0; border-radius: 999px; background: var(--bg3); color: var(--text); font-size: 14px; font-weight: 600; }
+[data-style="lumiere"] .task-report:hover { background: var(--bg4); }
+
+/* Carte étroite : icône au-dessus du libellé, décompte sous le titre. */
+@container (max-width: 470px) {
+  [data-style="lumiere"] .task-steps { display: grid; grid-template-columns: 1.2fr 1fr 0.8fr; align-items: start; gap: 8px; }
+  [data-style="lumiere"] .task-stage:not(:last-child)::after { display: none; }
+  [data-style="lumiere"] .task-step { flex-direction: column; align-items: flex-start; font-size: 13px; line-height: 1.3; }
+  [data-style="lumiere"] :is(.task-stage, .task-step) { flex: 1; min-width: 0; }
+  [data-style="lumiere"] .task-step span { max-width: 100%; white-space: normal; }
+  [data-style="lumiere"] .task-checks summary { display: grid; grid-template-columns: 1fr auto; }
+  [data-style="lumiere"] .task-check-counts { grid-row: 2; margin: 0; }
+  [data-style="lumiere"] .task-checks:last-child:not([open]) { margin-bottom: 0; }
+}
+
+@media (min-width: 1000px) {
+  [data-style="lumiere"] .conv { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+  [data-style="lumiere"] .conv > * { grid-column: 1 / -1; }
+  [data-style="lumiere"] .conv > .conv-form { grid-area: 1 / 1; }
+  [data-style="lumiere"] .conv > .storage-card { grid-area: 1 / 2; align-self: start; }
+  [data-style="lumiere"] .storage-legend { display: grid; }
+  [data-style="lumiere"] .task-list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+/* La carte ne suit le défilement que si elle tient dans la fenêtre. */
+@media (min-width: 1000px) and (min-height: 780px) {
+  [data-style="lumiere"] .conv > .storage-card { position: sticky; top: 84px; }
+}
+@media (max-width: 700px) {
+  [data-style="lumiere"] .conv > .card { padding: 24px 20px; }
+  [data-style="lumiere"] .task-card { padding: 22px 20px; }
+  [data-style="lumiere"] .conv-form .seg > button { flex-direction: column; gap: 4px; padding: 9px 4px; font-size: 13px; line-height: 1.2; }
+  [data-style="lumiere"] .conv-pair > :has(> select, .input-field:is(select)) { grid-column: 1 / -1; }
+  [data-style="lumiere"] .conv-form > .btn-cta { gap: 8px; padding-left: 20px; font-size: 15.5px; }
+  [data-style="lumiere"] .dash-counts > div > :first-child { font-size: 40px; }
+  [data-style="lumiere"] .dash-counts > div > :last-child { font-size: 13px; }
+}
+/* Deux colonnes serrées : les trois modes tiennent sur une ligne sans leur icône. */
+@media (min-width: 1000px) and (max-width: 1180px) {
+  [data-style="lumiere"] .conv-form .seg > button { padding-inline: 8px; font-size: 14px; }
+  [data-style="lumiere"] .conv-form .seg > button > svg { display: none; }
+}

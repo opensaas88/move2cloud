@@ -91,12 +91,12 @@ export default function StorageCard({ disk, sources }) {
   const path = storage?.path
 
   return (
-    <section className="card p-5 sm:p-6" aria-labelledby="storage-card-title" data-testid="storage-card">
+    <section className="storage-card card p-5 sm:p-6" aria-labelledby="storage-card-title" data-testid="storage-card">
       <p className="eyebrow mb-1">Espace de travail du conteneur</p>
-      <h3 id="storage-card-title" className="text-lg font-black tracking-tight text-gray-900">
+      <h3 id="storage-card-title" className="conv-title text-lg font-black tracking-tight text-gray-900">
         Disque de conversion
       </h3>
-      <p className="text-[12.5px] text-muted mt-0.5">
+      <p className="storage-path text-[12.5px] text-muted mt-0.5">
         {path && <code>{path}</code>}
         {path && updatedAt && ' · '}
         {updatedAt && `actualisé ${formatAgo(now - updatedAt)}`}
@@ -104,13 +104,13 @@ export default function StorageCard({ disk, sources }) {
 
       {storage ? (
         <>
-          <p className="flex items-baseline gap-2 mt-1.5">
+          <p className="storage-free flex items-baseline gap-2 mt-1.5">
             <b className="text-[28px] font-black tracking-tight text-gray-900">{formatGo(storage.available_bytes)}</b>
             <span className="text-muted">libres sur {formatGo(storage.total_bytes)}</span>
           </p>
 
           <div
-            className="h-3.5 rounded-[7px] bg-[#eef1f4] overflow-hidden flex mt-3 mb-2"
+            className="gauge-track h-3.5 rounded-[7px] overflow-hidden flex mt-3 mb-2"
             role="img"
             aria-label={
               `Occupation du disque : ${formatGo(storage.used_bytes)} occupés, `
@@ -119,18 +119,18 @@ export default function StorageCard({ disk, sources }) {
               + ` sur ${formatGo(storage.total_bytes)}.`
             }
           >
-            <i className="block h-full bg-[#64748b]" style={{ width: `${seg.used}%` }} />
-            <i className="block h-full bg-[#f59e0b]" style={{ width: `${seg.running}%` }} />
+            <i className="block h-full gauge-fill gauge-used" style={{ width: `${seg.used}%` }} />
+            <i className="block h-full gauge-fill gauge-running" style={{ width: `${seg.running}%` }} />
             <i className="block h-full gauge-need" style={{ width: `${seg.need}%` }} />
           </div>
-          <ul className="flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-muted" aria-hidden="true">
-            <li className="legend-dot" style={{ '--c': '#64748b' }}>Occupé : {formatGo(storage.used_bytes)}</li>
-            <li className="legend-dot" style={{ '--c': '#f59e0b' }}>
+          <ul className="storage-legend flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-muted" aria-hidden="true">
+            <li className="legend-dot gauge-used">Occupé : {formatGo(storage.used_bytes)}</li>
+            <li className="legend-dot gauge-running">
               Conversions en cours : {formatGo(storage.running_bytes)}
               {storage.running_unestimated > 0 && ` (+ ${storage.running_unestimated} non estimée${storage.running_unestimated > 1 ? 's' : ''})`}
             </li>
             {verdict.needed !== null && (
-              <li className="legend-dot" style={{ '--c': '#059669' }}>
+              <li className="legend-dot gauge-wanted">
                 Besoin de cette migration : {formatGo(verdict.needed)}
               </li>
             )}
@@ -183,11 +183,11 @@ export default function StorageCard({ disk, sources }) {
 
 /** Encadré du verdict (`role="status"` : annoncé quand il change). */
 function Verdict({ verdict, storage }) {
-  const base = 'flex gap-2.5 p-3 rounded-xl mt-3.5 text-[13px]'
+  const base = 'conv-note flex gap-2.5 p-3 rounded-xl mt-3.5 text-[13px]'
   let body
   if (verdict.status === 'ok') {
     body = (
-      <div className={`${base} bg-brand-50 border border-brand-200 text-brand-600`} data-verdict="ok">
+      <div className={`${base} bg-brand-50 border border-brand-200 text-brand-600 tone-ok`} data-verdict="ok">
         <span aria-hidden="true">✓</span>
         <span>Assez d'espace pour lancer cette conversion.</span>
       </div>

@@ -52,6 +52,7 @@ vi.mock('./api/client', () => ({
 
 import App from './App'
 import { listTasks, startConversion } from './api/client'
+import { setStyle } from './style/style'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -102,6 +103,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => { root.unmount() })
   container.remove()
+  delete document.documentElement.dataset.style
   vi.restoreAllMocks()
 })
 
@@ -163,5 +165,34 @@ describe('étape Conversion', () => {
     expect(container.querySelector('[role="alert"]').textContent).toContain('b.vmdk : Nom refusé.')
     const boxes = [...container.querySelectorAll('input[type="checkbox"]')]
     expect(boxes.map(b => b.checked)).toEqual([false, true])
+  })
+})
+
+describe('bascule de style', () => {
+  const navs = () => container.querySelectorAll('nav[aria-label="Étapes"]')
+  const toggle = () => click(container.querySelector('[data-style-toggle]'))
+
+  it("garde l'étape et la saisie en cours, avec une seule navigation", async () => {
+    await act(async () => { setStyle('classique') })
+    await fillS3()
+    for (const inHeader of [true, false]) {
+      await toggle()
+      expect(document.documentElement.dataset.style).toBe(inHeader ? 'lumiere' : 'classique')
+      expect(navs()).toHaveLength(1)
+      expect(!!navs()[0].closest('header')).toBe(inHeader)
+      expect(currentStep()).toBe(0)
+      expect(field('access_key').value).toBe('cle-du-client-a')
+      expect(field('secret_key').value).toBe('secret-du-client-a')
+    }
+    await click(steps()[2])
+    const imageName = () => container.querySelector('input[placeholder="mon-image-migrated"]')
+    await click(buttons('a.vmdk')[0])
+    await type(imageName(), 'web01')
+    for (let i = 0; i < 2; i++) {
+      await toggle()
+      expect(navs()).toHaveLength(1)
+      expect(currentStep()).toBe(2)
+      expect(imageName().value).toBe('web01')
+    }
   })
 })
