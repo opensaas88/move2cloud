@@ -267,6 +267,9 @@ export default function Login({ error, githubEnabled = true, localEnabled = fals
                   : "Demandez à un administrateur d'ajouter votre compte GitHub à la liste des opérateurs."}
             </p>
           </details>
+          <p className="cm-login-guide">
+            <a href="/?guide" target="_blank" rel="noopener">Guide utilisateur</a>
+          </p>
         </div>
       </section>
     </main>

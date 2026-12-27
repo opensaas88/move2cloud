@@ -2,7 +2,7 @@
 
 > **POC** pour migrer des images disque VMware (`.vmdk`, archives `.ova`) ou Proxmox / KVM (`.qcow2`, sauvegardes `vzdump`) vers OVHcloud Public Cloud via Object Storage (S3-compatible), contrôles de compatibilité, conversion QCOW2, et import automatique dans Glance.
 
-> 📖 **Vous utilisez l'application pour migrer des VM ?** Suivez le [guide utilisateur](docs/GUIDE_UTILISATEUR.md).
+> 📖 **Vous utilisez l'application pour migrer des VM ?** Suivez le [guide utilisateur](frontend/src/guide/guide-utilisateur.md), aussi ouvert par le bouton « Guide » de l'application.
 
 ## Prérequis
 

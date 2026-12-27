@@ -473,6 +473,15 @@
   color: var(--c-text-2);
 }
 
+.cm-login .cm-login-guide {
+  margin: 14px 0 0;
+  font-size: 14px;
+}
+.cm-login .cm-login-guide a {
+  color: var(--c-accent);
+  font-weight: 600;
+}
+
 /* Un lien (<a>) peut porter l'apparence d'un bouton : SSO par redirection. */
 .cm-login a.cm-login-btn {
   text-decoration: none;
