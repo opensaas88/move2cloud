@@ -14,7 +14,10 @@ services:
       dockerfile: Dockerfile
     container_name: migration-backend
     ports:
-      - "8000:8000"
+      # Port publié sur l'hôte : 8880 par défaut, car 8000 est souvent déjà pris
+      # (Supabase, Portainer…). Le conteneur écoute toujours sur 8000 : le frontend,
+      # le proxy Vite et Nginx le joignent par backend:8000, sans passer par l'hôte.
+      - "${BACKEND_PORT:-8880}:8000"
     environment:
       - TEMP_DIR=/tmp/cloud-migration
       - PYTHONUNBUFFERED=1

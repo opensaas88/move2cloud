@@ -5,7 +5,7 @@
 
 import axios from 'axios'
 
-// Base URL : en dev, Vite proxy vers localhost:8000
+// Base URL : en dev, le proxy Vite relaie /api vers backend:8000 (réseau Docker)
 const API_BASE = '/api'
 
 const api = axios.create({

@@ -3,7 +3,7 @@ Point d'entrée FastAPI — Application Cloud Migration Tool.
 Monte les routers, configure le CORS et le logging.
 
 Lancement :
-    uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    uvicorn app.main:app --host 0.0.0.0 --port 8880 --reload
 """
 
 import logging
