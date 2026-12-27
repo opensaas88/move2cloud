@@ -14,7 +14,7 @@
 import { useState, useEffect } from 'react'
 import {
   Settings as SettingsIcon, Upload, Workflow,
-  Cloud, Check, ArrowRight, LogOut, Loader2
+  BookOpen, Cloud, Check, ArrowRight, LogOut, Loader2
 } from 'lucide-react'
 import SettingsPanel from './components/Settings'
 import UploadPanel from './components/Upload'
@@ -159,6 +159,14 @@ export default function App() {
             <StatusPill ok={!!uploadedFile} label="Upload" />
           </div>
           {disk && <DiskPill disk={disk} />}
+          {/* Nouvel onglet : un envoi de fichier en cours n'est pas interrompu. */}
+          <a href="/?guide" target="_blank" rel="noopener" title="Guide utilisateur (nouvel onglet)"
+            aria-label="Guide utilisateur (nouvel onglet)"
+            className="inline-flex items-center gap-1.5 p-1.5 rounded-lg text-[13px] font-semibold text-brand-500
+              hover:bg-brand-50 transition-colors flex-none">
+            <BookOpen className="w-4 h-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Guide</span>
+          </a>
           {user && (
             <div className="flex items-center gap-2 sm:pl-3 sm:border-l sm:border-line">
               {user.avatar_url ? (
