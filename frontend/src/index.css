@@ -148,6 +148,12 @@ button:focus-visible, a:focus-visible, summary:focus-visible {
   }
 }
 
+/* ── Deux styles, un seul DOM (docs/STYLES.md) ── */
+[data-style="lumiere"] .only-classique,
+:root:not([data-style="lumiere"]) .only-lumiere {
+  display: none !important;
+}
+
 /* ── Animations ──────────────────────────── */
 @keyframes slideUp {
   from { opacity: 0; transform: translateY(12px); }

@@ -1,10 +1,21 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" data-style="lumiere" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Cloud Migration Tool — VMDK → OVHcloud</title>
     <meta name="theme-color" content="#ffffff" />
+    <!-- Style et thème choisis, posés avant le premier affichage (src/style/style.js). -->
+    <script>
+      (function () {
+        var d = document.documentElement
+        try {
+          var s = localStorage.getItem('cmt.style'), t = localStorage.getItem('cmt.theme')
+          if (s === 'lumiere' || s === 'classique') d.setAttribute('data-style', s)
+          if (t === 'light' || t === 'dark') d.setAttribute('data-theme', t)
+        } catch (e) { /* stockage refusé : valeurs par défaut */ }
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

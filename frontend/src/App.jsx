@@ -21,6 +21,7 @@ import UploadPanel from './components/Upload'
 import TaskMonitor from './components/TaskMonitor'
 import Login from './components/Login'
 import SovereigntyBanner from './components/SovereigntyBanner'
+import StyleToggles from './style/StyleToggles'
 import { getAuthConfig, getCurrentUser, getSystemStorage, logout } from './api/client'
 import { formatGo } from './utils/storage'
 
@@ -167,6 +168,7 @@ export default function App() {
             <BookOpen className="w-4 h-4" aria-hidden="true" />
             <span className="hidden sm:inline">Guide</span>
           </a>
+          <StyleToggles />
           {user && (
             <div className="flex items-center gap-2 sm:pl-3 sm:border-l sm:border-line">
               {user.avatar_url ? (
