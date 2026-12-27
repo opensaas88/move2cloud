@@ -20,7 +20,8 @@ import {
   listS3Objects, listFlavors, listTasks, getCapabilities,
 } from '../api/client'
 import { estimateMonthlyCost, formatEUR } from '../utils/cost'
-import { formatDuration, mergeTaskList } from '../utils/format'
+import { apiErrorMessage } from '../utils/errors'
+import { formatDuration, hasActiveTask, mergeTaskList, restoreTaskList } from '../utils/format'
 import {
   CHECK_LEVELS, FORMAT_LABELS, PLATFORMS, guestPreparationOutcome, stripDiskExtension, summarizeChecks,
 } from '../utils/disk'
@@ -67,6 +68,8 @@ export default function TaskMonitor({ uploadedFile }) {
   const [selectedFlavor, setSelectedFlavor] = useState(null)
   const [flavorsLoading, setFlavorsLoading] = useState(false)
   const [launching, setLaunching] = useState(false)
+  // Lancements refusés par le serveur : [{ name, message }]
+  const [launchErrors, setLaunchErrors] = useState([])
   const [tasks, setTasks] = useState([]) // Liste des tâches actives
   // Dernière liste rendue, lisible depuis les callbacks de timers (polling du lot).
   const tasksRef = useRef([])
@@ -103,6 +106,22 @@ export default function TaskMonitor({ uploadedFile }) {
     loadS3Objects()
     loadFlavors()
     getCapabilities().then(res => setV2vCaps(res.data.virt_v2v)).catch(() => setV2vCaps(null))
+  }, [])
+
+  // Retrouver les tâches déjà connues du serveur : l'écran est démonté à chaque
+  // changement d'étape, alors que les migrations continuent.
+  useEffect(() => {
+    let alive = true
+    listTasks()
+      .then(res => {
+        const fetched = Array.isArray(res.data) ? res.data : []
+        if (!alive || fetched.length === 0) return
+        setTasks(prev => restoreTaskList(prev, fetched))
+        if (hasActiveTask(fetched)) startListPolling()
+      })
+      .catch(err => console.error('Erreur lecture des tâches :', err))
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Fermer tous les flux/timers au démontage du composant
@@ -205,6 +224,7 @@ export default function TaskMonitor({ uploadedFile }) {
   const handleStartConversion = async () => {
     if (!selectedKey || !imageName || diskBlocked) return
     setLaunching(true)
+    setLaunchErrors([])
 
     try {
       const res = await startConversion(selectedKey, imageName, minDiskGb, minRamMb, diskBus, osType, firmware, null, guestPreparation)
@@ -213,6 +233,7 @@ export default function TaskMonitor({ uploadedFile }) {
       subscribeTask(res.data.task_id)
     } catch (err) {
       console.error('Erreur lancement conversion :', err)
+      setLaunchErrors([{ name: imageName, message: apiErrorMessage(err) }])
     } finally {
       setLaunching(false)
       disk.refresh() // l'espace réservé par la nouvelle tâche
@@ -254,11 +275,14 @@ export default function TaskMonitor({ uploadedFile }) {
    * Lance une migration par image (options communes du lot) et suit le tout
    * via un unique polling de liste.
    * @param {Array<{key: string, bucket?: string}>} items
-   * @returns {Promise<number>} nombre de migrations lancées
+   * @returns {Promise<Array<{key: string, bucket?: string}>>} images refusées, à garder sélectionnées
    */
   const launchMany = async (items) => {
     const launched = []
-    for (const { key, bucket } of items) {
+    const refused = []
+    const errors = []
+    for (const item of items) {
+      const { key, bucket } = item
       const name = `${stripDiskExtension(key)}${imageSuffix}`
       try {
         // Dimensionnement auto (min_disk_gb=0) : déduit de la taille virtuelle
@@ -266,21 +290,25 @@ export default function TaskMonitor({ uploadedFile }) {
         launched.push(res.data)
       } catch (e) {
         console.error('Lot — échec du lancement pour', bucket || '', key, e)
+        refused.push(item)
+        errors.push({ name: key.split('/').pop(), message: apiErrorMessage(e) })
       }
     }
     if (launched.length) {
       setTasks(prev => [...launched, ...prev])
       startListPolling() // un seul flux de suivi pour tout le lot
     }
-    return launched.length
+    setLaunchErrors(errors)
+    return refused
   }
 
   const handleBatchConversion = async () => {
     if (selectedKeys.length === 0 || diskBlocked) return
     setLaunching(true)
+    setLaunchErrors([])
     try {
-      await launchMany(selectedKeys.map(key => ({ key })))
-      setSelectedKeys([])
+      const refused = await launchMany(selectedKeys.map(key => ({ key })))
+      setSelectedKeys(refused.map(item => item.key))
     } finally {
       setLaunching(false)
       disk.refresh()
@@ -290,9 +318,9 @@ export default function TaskMonitor({ uploadedFile }) {
   const handleBrowseConversion = async () => {
     if (browseSelection.length === 0 || diskBlocked) return
     setLaunching(true)
+    setLaunchErrors([])
     try {
-      await launchMany(browseSelection)
-      setBrowseSelection([])
+      setBrowseSelection(await launchMany(browseSelection))
     } finally {
       setLaunching(false)
       disk.refresh()
@@ -528,6 +556,26 @@ export default function TaskMonitor({ uploadedFile }) {
     </p>
   )
 
+  // Refus du serveur au lancement, sous le bouton concerné.
+  const launchErrorBox = launchErrors.length > 0 && (
+    <div role="alert" className="flex items-start gap-2 px-3.5 py-2.5 bg-red-50 border border-red-100
+      rounded-xl text-xs text-red-800">
+      <AlertTriangle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" aria-hidden="true" />
+      <div className="min-w-0">
+        <p className="font-semibold">
+          {launchErrors.length > 1 ? `${launchErrors.length} migrations non lancées` : 'Migration non lancée'}
+        </p>
+        <ul className="mt-0.5 space-y-0.5">
+          {launchErrors.map((e, i) => (
+            <li key={`${e.name}-${i}`} className="break-words">
+              <span className="font-mono">{e.name}</span> : {e.message}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  )
+
   return (
     <div className="space-y-4 animate-slide-up">
       {/* ── Disque de conversion (volumétrie de TEMP_DIR) ── */}
@@ -554,7 +602,7 @@ export default function TaskMonitor({ uploadedFile }) {
           ].map(m => {
             const Icon = m.icon
             return (
-              <button key={m.id} onClick={() => setMode(m.id)}
+              <button key={m.id} onClick={() => { setMode(m.id); setLaunchErrors([]) }}
                 className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition-colors
                   ${mode === m.id ? 'bg-white text-brand-600 shadow-card' : 'text-gray-400 hover:text-gray-600'}`}>
                 <Icon className="w-3.5 h-3.5" /> {m.label}
@@ -753,6 +801,7 @@ export default function TaskMonitor({ uploadedFile }) {
           </span>
         </button>
         {diskBlockReason}
+        {launchErrorBox}
 
         {/* Info métadonnées OVH */}
         <div className="space-y-1 pt-1">
@@ -836,6 +885,7 @@ export default function TaskMonitor({ uploadedFile }) {
             </span>
           </button>
           {diskBlockReason}
+          {launchErrorBox}
         </>)}
 
         {/* ── Mode explorateur de buckets ──── */}
@@ -863,6 +913,7 @@ export default function TaskMonitor({ uploadedFile }) {
             </span>
           </button>
           {diskBlockReason}
+          {launchErrorBox}
         </>)}
       </div>
 

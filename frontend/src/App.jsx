@@ -95,10 +95,15 @@ export default function App() {
     setUser(null)
   }
 
-  // Passage automatique à l'étape suivante
-  const handleConfigured = (ok) => {
+  /**
+   * État de la configuration remonté par l'écran « Configuration ».
+   * On ne passe à l'étape suivante qu'après une validation par l'opérateur
+   * (`advance`) : une simple relecture de l'état (ouverture de l'écran,
+   * changement de profil) doit laisser la configuration modifiable.
+   */
+  const handleConfigured = (ok, { advance = false } = {}) => {
     setConfigured(ok)
-    if (ok) setActiveTab('upload')
+    if (ok && advance) setActiveTab('upload')
   }
 
   const handleFileUploaded = (fileInfo) => {
@@ -254,7 +259,11 @@ export default function App() {
         {/* ── Panneau actif ──────────────────────── */}
         <div key={activeTab} className="max-w-3xl mx-auto">
           {activeTab === 'settings' && (
-            <SettingsPanel onConfigured={handleConfigured} />
+            <SettingsPanel
+              onConfigured={handleConfigured}
+              // L'image envoyée est dans le bucket de l'ancien profil.
+              onProfileChange={() => setUploadedFile(null)}
+            />
           )}
           {activeTab === 'upload' && (
             <UploadPanel onFileUploaded={handleFileUploaded} />

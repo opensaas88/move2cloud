@@ -64,7 +64,13 @@ function StatusBadge({ status }) {
   return <div className="w-4 h-4 rounded-full border-2 border-gray-200" />
 }
 
-export default function Settings({ onConfigured }) {
+/**
+ * @param {object} props
+ * @param {(ok: boolean, options?: {advance?: boolean}) => void} [props.onConfigured]
+ *   État de la configuration ; `advance` seulement après une validation réussie.
+ * @param {() => void} [props.onProfileChange] Appelé quand le profil actif change.
+ */
+export default function Settings({ onConfigured, onProfileChange }) {
   // ── État des formulaires (pré-rempli depuis localStorage, hors secrets) ──
   const persisted = loadPersisted()
   const [s3, setS3] = useState({
@@ -99,20 +105,41 @@ export default function Settings({ onConfigured }) {
   const [disconnecting, setDisconnecting] = useState(false)
 
   // Charger l'état de la configuration (au montage et à chaque changement de profil)
-  const loadStatus = () => {
-    getConfigStatus().then(res => {
-      setS3Status(res.data.s3_configured ? 'ok' : null)
-      setOvhStatus(res.data.ovh_configured ? 'ok' : null)
-      onConfigured?.(res.data.s3_configured && res.data.ovh_configured)
-    }).catch(() => { /* Pas de backend, ignorer */ })
+  const loadStatus = async () => {
+    try {
+      const { data } = await getConfigStatus()
+      setS3Status(data.s3_configured ? 'ok' : null)
+      setOvhStatus(data.ovh_configured ? 'ok' : null)
+      onConfigured?.(!!(data.s3_configured && data.ovh_configured))
+      return data
+    } catch {
+      return null // Pas de backend, ignorer
+    }
   }
 
   useEffect(() => { loadStatus() }, [])
 
   // Le changement de profil recharge la configuration du nouveau client
-  const handleProfileChange = () => {
+  // et vide les champs propres à l'ancien : ses accès ne doivent pas pouvoir
+  // être enregistrés par erreur dans le profil d'un autre client.
+  const handleProfileChange = async () => {
     setS3Error(''); setOvhError('')
-    loadStatus()
+    setS3(prev => ({ ...prev, access_key: '', secret_key: '', bucket_name: '' }))
+    setOvh(prev => ({ ...prev, project_id: '', username: '', password: '' }))
+    onProfileChange?.()
+    const data = await loadStatus()
+    if (!data) return
+    setS3(prev => ({
+      ...prev,
+      bucket_name: data.s3_bucket || '',
+      region: data.s3_region || prev.region,
+      endpoint_url: data.s3_endpoint || prev.endpoint_url,
+    }))
+    setOvh(prev => ({
+      ...prev,
+      project_id: data.ovh_project_id || '',
+      region: data.ovh_region || prev.region,
+    }))
   }
 
   // Synchroniser l'endpoint quand la région change
@@ -133,7 +160,7 @@ export default function Settings({ onConfigured }) {
       await saveS3Credentials(s3)
       await testS3Connection()
       setS3Status('ok')
-      if (ovhStatus === 'ok') onConfigured?.(true)
+      if (ovhStatus === 'ok') onConfigured?.(true, { advance: true })
     } catch (err) {
       setS3Status('error')
       setS3Error(err.response?.data?.detail || 'Connexion S3 échouée')
@@ -147,7 +174,7 @@ export default function Settings({ onConfigured }) {
       await saveOVHCredentials(ovh)
       await testOVHConnection()
       setOvhStatus('ok')
-      if (s3Status === 'ok') onConfigured?.(true)
+      if (s3Status === 'ok') onConfigured?.(true, { advance: true })
     } catch (err) {
       setOvhStatus('error')
       setOvhError(err.response?.data?.detail || 'Connexion OVH échouée')

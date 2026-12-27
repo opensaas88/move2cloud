@@ -32,14 +32,11 @@ Une migration se fait en trois étapes, affichées en haut de l'écran :
 Vous obtenez une **image** dans votre projet OVHcloud. L'application ne crée pas l'instance :
 vous la créez ensuite à partir de cette image.
 
-Trois points à connaître avant de lancer une migration :
+Deux points à connaître avant de lancer une migration :
 
-- **Restez sur l'étape « Conversion » pendant la migration.** Si vous changez d'étape ou rechargez
-  la page, les tâches disparaissent de l'écran. Elles continuent sur le serveur
-  (voir [Retrouver une tâche](#retrouver-une-tâche-disparue-de-lécran)).
-- **Réglez les notifications avant de valider vos accès.** Une fois les deux accès validés,
-  l'étape « Configuration » n'est plus accessible
-  (voir [Modifier la configuration](#modifier-la-configuration-après-validation)).
+- **Vous pouvez changer d'étape ou fermer la page pendant une conversion.** Elle continue sur le
+  serveur, et vous la retrouvez dans l'étape « Conversion ». Pendant un **envoi de fichier**, en
+  revanche, l'onglet doit rester ouvert.
 - **Un redémarrage du serveur efface tout** : accès saisis, profils clients, liste des tâches et
   rapports. Les migrations en cours sont perdues.
 
@@ -110,7 +107,8 @@ Pour vous déconnecter, cliquez sur l'icône de sortie à côté de votre nom, e
 
 ![Étape Configuration : profil client, accès Object Storage et OpenStack, notifications](images/etape-1-configuration.png)
 
-Procédez dans cet ordre, car l'application passe à l'étape 2 dès que les deux accès sont validés.
+L'application passe à l'étape 2 dès que vous avez validé les deux accès. Vous pouvez revenir à la
+configuration à tout moment.
 
 1. **Profil client.** Gardez `default`, ou cliquez sur **Nouveau client** pour séparer les accès
    d'un client (voir [Travailler pour plusieurs clients](#travailler-pour-plusieurs-clients)).
@@ -127,22 +125,11 @@ retient jamais les clés ni les mots de passe, qui restent en mémoire sur le se
 
 ### Modifier la configuration après validation
 
-Une fois les deux accès enregistrés, un clic sur « Configuration » ramène aussitôt à « Upload
-disque ». C'est une limite actuelle de l'interface. Pour changer d'accès, de profil ou de
-notifications, demandez à l'administrateur la page de documentation de l'API
-(`http://<serveur>:8000/docs`), ouvrez-la **dans le même navigateur** et sur le même nom de
-serveur, puis exécutez l'une de ces requêtes :
+Cliquez sur **Configuration** en haut de l'écran. Vous pouvez alors changer de profil client, régler
+les notifications ou ressaisir un accès.
 
-| But | Requête |
-|---|---|
-| Ressaisir les accès du profil actif | `POST /api/settings/disconnect` |
-| Créer un autre profil client | `POST /api/settings/profiles` avec `{"name": "client-b"}` |
-| Changer les notifications | `POST /api/settings/notifications` |
-
-Après l'une des deux premières, rechargez l'application : l'étape « Configuration » reste ouverte.
-
-> `disconnect` efface les accès du profil pour **tous** les opérateurs qui l'utilisent. Les
-> migrations déjà lancées gardent les accès avec lesquels elles ont démarré.
+**Déconnexion** efface les accès du profil actif, pour **tous** les opérateurs qui l'utilisent. Les
+migrations déjà lancées gardent les accès avec lesquels elles ont démarré.
 
 ## Étape 2 : Upload disque
 
@@ -202,8 +189,8 @@ Dans **Migration unitaire** :
 
 Le coût mensuel affiché est un ordre de grandeur, pas un devis.
 
-Cliquez sur **Convertir & Importer vers OVH**. Une tâche doit apparaître sous le formulaire. Si
-rien n'apparaît, voir [Résoudre un problème](#résoudre-un-problème).
+Cliquez sur **Convertir & Importer vers OVH**. Une tâche apparaît sous le formulaire. Si
+le serveur refuse le lancement, le motif s'affiche en rouge sous le bouton.
 
 ## Suivre une migration
 
@@ -237,16 +224,10 @@ les contrôles et les empreintes SHA-256. Pour un PDF, imprimez la page depuis l
 **Enregistrez-le tout de suite** : il est supprimé avec la tâche, 24 heures après la fin par
 défaut, ou au redémarrage du serveur.
 
-### Retrouver une tâche disparue de l'écran
+### Retrouver une migration
 
-Après un changement d'étape ou un rechargement, la liste est vide, mais les migrations continuent.
-Dans le même navigateur :
-
-1. Ouvrez `<adresse de l'application>/api/conversion/tasks`. La page liste les tâches en texte
-   brut : repérez le nom de l'image (`image_name`), l'état (`status`) et le numéro (`task_id`).
-2. Pour le rapport, ouvrez `<adresse de l'application>/api/conversion/tasks/<task_id>/report`.
-
-Ne relancez pas la migration avant cette vérification : vous créeriez une deuxième image.
+Revenez dans l'étape **Conversion** : les tâches en cours et récentes y sont listées. Une tâche
+terminée disparaît après 24 heures par défaut, ou au redémarrage du serveur.
 
 ## Migrer plusieurs images
 
@@ -257,7 +238,8 @@ fichier suivi du **suffixe** choisi (`-migrated` par défaut).
 ### Migration par lot
 
 Pour les images déjà envoyées dans `vmdk-uploads/` : cochez-les, réglez les options, puis cliquez
-sur **Lancer … migrations**.
+sur **Lancer … migrations**. Si le serveur refuse certaines images, elles restent cochées et le motif
+s'affiche pour chacune.
 
 ### Explorer les buckets
 
@@ -325,6 +307,7 @@ Un **profil client** garde un jeu d'accès Object Storage et OpenStack séparé.
 
 - Le point à côté du nom est vert quand les deux accès du profil sont enregistrés.
 - Le profil actif est propre à votre navigateur. Vos collègues gardent le leur.
+- Changer de profil vide les clés et mots de passe du formulaire : saisissez ceux du nouveau client.
 - Vous voyez les tâches des profils que vous avez créés ou sélectionnés, et celles de `default`.
 - La corbeille supprime un profil et ses accès, pour tous les opérateurs. `default` ne peut pas être
   supprimé.
@@ -332,15 +315,12 @@ Un **profil client** garde un jeu d'accès Object Storage et OpenStack séparé.
 > **Les profils ne sont pas une protection entre opérateurs** : toute personne connectée peut
 > sélectionner n'importe quel profil.
 
-Avant chaque envoi, vérifiez le profil actif dans l'étape « Configuration ». Si elle n'est plus
-accessible, ouvrez `<adresse de l'application>/api/settings/status` : la page indique le profil
-actif et son bucket.
+Avant chaque envoi, vérifiez le profil actif dans l'étape « Configuration ».
 
 ## Résoudre un problème
 
 | Ce que vous voyez | Que faire |
 |---|---|
-| « Configuration » renvoie à « Upload disque » | Voir [Modifier la configuration](#modifier-la-configuration-après-validation) |
 | Les accès ou les profils ont disparu | Le serveur a redémarré. Ressaisissez-les et relancez les migrations inachevées. |
 | Échec du test Object Storage | Vérifiez les clés, la région et le nom exact du bucket |
 | Échec du test OpenStack | Vérifiez le Project ID, la région (`GRA11` et non `GRA`), l'utilisateur et le mot de passe |
@@ -348,7 +328,7 @@ actif et son bucket.
 | « Accès refusé (403) » pendant l'envoi | La clé n'a pas le droit d'écrire dans le bucket |
 | « Format non supporté » ou « Nom de fichier invalide » | Voir [Formats acceptés](#formats-acceptés) |
 | Le bouton de lancement est grisé | Choisissez une source et un nom d'image, puis regardez la carte « Disque de conversion » |
-| Rien ne se passe après le lancement | L'application n'affiche pas les refus du serveur. Si **Toujours virt-v2v** est choisi avec la mention « Impossible sur ce serveur », revenez à **Automatique**. Sinon, vérifiez vos accès. |
+| « Migration non lancée » | Lisez le motif affiché. « Préparation virt-v2v impossible » : revenez à **Automatique** dans « Préparation de l'invité ». |
 | La tâche reste « En attente » | D'autres migrations sont en cours : elle démarrera ensuite |
 | Contrôle bloquant : snapshot, backing file ou VMDK en plusieurs fichiers | Refaites un export autonome (voir [Préparer la VM source](#préparer-la-vm-source)) |
 | Windows : `INACCESSIBLE_BOOT_DEVICE` ou `0xc0000225` | Refaites la migration avec la préparation de l'invité, ou avec le bus IDE |
