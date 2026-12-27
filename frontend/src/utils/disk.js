@@ -78,10 +78,10 @@ export function validateDiskFileName(name) {
 
 /** Ordre d'affichage et styles des niveaux de contrôle. */
 export const CHECK_LEVELS = {
-  error:   { rank: 0, label: 'Bloquant',      cls: 'text-red-600 bg-red-50 border-red-100' },
-  warning: { rank: 1, label: 'Attention',     cls: 'text-amber-700 bg-amber-50 border-amber-100' },
-  info:    { rank: 2, label: 'Info',          cls: 'text-accent-600 bg-accent-50 border-accent-100' },
-  ok:      { rank: 3, label: 'OK',            cls: 'text-brand-600 bg-brand-50 border-brand-100' },
+  error:   { rank: 0, label: 'Bloquant',      cls: 'tag text-red-600 bg-red-50 border-red-100' },
+  warning: { rank: 1, label: 'Attention',     cls: 'tag text-amber-700 bg-amber-50 border-amber-100' },
+  info:    { rank: 2, label: 'Info',          cls: 'tag text-accent-600 bg-accent-50 border-accent-100' },
+  ok:      { rank: 3, label: 'OK',            cls: 'tag tone-ok text-brand-600 bg-brand-50 border-brand-100' },
 }
 
 /**
@@ -114,9 +114,9 @@ export function guestPreparationOutcome(mode, osType, caps) {
 
 /** Libellés et styles des plateformes d'origine (cf. backend image_catalog). */
 export const PLATFORMS = {
-  vmware:  { label: 'VMware',  cls: 'text-sky-700 bg-sky-50 border-sky-100' },
-  proxmox: { label: 'Proxmox', cls: 'text-orange-700 bg-orange-50 border-orange-100' },
-  kvm:     { label: 'KVM',     cls: 'text-violet-700 bg-violet-50 border-violet-100' },
+  vmware:  { label: 'VMware',  cls: 'tag tag-plain text-sky-700 bg-sky-50 border-sky-100' },
+  proxmox: { label: 'Proxmox', cls: 'tag tag-plain text-orange-700 bg-orange-50 border-orange-100' },
+  kvm:     { label: 'KVM',     cls: 'tag tag-plain text-violet-700 bg-violet-50 border-violet-100' },
 }
 
 /**

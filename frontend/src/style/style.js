@@ -34,6 +34,6 @@ function subscribe(notify) {
 }
 
 /** Style courant ; le composant est rendu de nouveau quand il change. */
-export const useStyle = () => useSyncExternalStore(subscribe, currentStyle)
+export const useStyle = () => useSyncExternalStore(subscribe, currentStyle, () => 'classique')
 /** Thème courant (n'a d'effet qu'en Lumière). */
-export const useTheme = () => useSyncExternalStore(subscribe, currentTheme)
+export const useTheme = () => useSyncExternalStore(subscribe, currentTheme, () => 'light')

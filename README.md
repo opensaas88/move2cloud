@@ -262,6 +262,12 @@ efface les identifiants saisis et l'historique, et abandonne les migrations en c
 - 🔐 **Authentification GitHub (OAuth2)** optionnelle + **jeton d'API** pour l'accès programmatique.
 - ✅ **Tests** (pytest + vitest), **CI** GitHub Actions (lint, tests, build, scan Trivy), **métriques Prometheus** et **logs JSON** structurés.
 
+### Deux styles d'interface
+
+L'interface existe en style **Lumière** (par défaut, clair ou sombre) et en style **classique**, l'écran d'origine. Chacun
+bascule de l'un à l'autre dans l'en-tête, sur l'écran de connexion ou dans le guide ; le choix est gardé dans le navigateur.
+Avant de modifier un écran, lire [docs/STYLES.md](docs/STYLES.md).
+
 ### Architecture
 
 ```

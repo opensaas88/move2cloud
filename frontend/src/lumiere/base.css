@@ -115,6 +115,12 @@
 [data-style="lumiere"] .input-field::placeholder { color: var(--text3); }
 [data-style="lumiere"] .input-field:hover { border-color: var(--accent-line); }
 [data-style="lumiere"] .input-field:focus { border-color: var(--text); background: var(--bg2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 14%, transparent); }
+/* La flèche du système colle au bord du champ arrondi. */
+[data-style="lumiere"] select.input-field {
+  appearance: none; padding-right: 42px; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6.5l4 4 4-4' fill='none' stroke='%238d8f96' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 14px center; background-repeat: no-repeat; background-size: 16px;
+}
 [data-style="lumiere"] input[type="checkbox"] { accent-color: var(--text); }
 
 /* Choix unique : un groupe `.seg` de boutons, `aria-pressed` sur l'actif. */

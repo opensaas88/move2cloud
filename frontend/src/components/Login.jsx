@@ -13,7 +13,8 @@
  *
  * Source : maquettes validées `audit/80-mockups/connexion-cloud-migration.html`
  * puis `audit/80-mockups/cloud-migration/connexion-locale-volumetrie.html`
- * (textes du formulaire). Styles dans `login.css`, préfixe `cm-login`.
+ * (textes du formulaire). Styles dans `login.css`, préfixe `cm-login` ; le style
+ * Lumière habille le même DOM depuis `lumiere/connexion.css`.
  *
  * @param {object} props
  * @param {string} [props.error] Erreur reçue de l'extérieur (retour GitHub).
@@ -25,6 +26,8 @@
 
 import { useEffect, useState } from 'react'
 import { githubLoginUrl, loginLocal } from '../api/client'
+import { ServerStack } from '../style/ServerArt'
+import StyleToggles from '../style/StyleToggles'
 import './login.css'
 
 const svg = {
@@ -87,6 +90,7 @@ export default function Login({ error, githubEnabled = true, localEnabled = fals
 
   return (
     <main className="cm-login">
+      <StyleToggles className="cm-login-switch" />
       <section className="cm-login-brand-panel" aria-label="Présentation de Cloud Migration">
         <div className="cm-login-arcs" aria-hidden="true">
           <span />
@@ -111,6 +115,9 @@ export default function Login({ error, githubEnabled = true, localEnabled = fals
             Configuration du client, téléversement des disques et conversion suivis étape par
             étape, avec un journal de chaque tâche.
           </p>
+          <div className="only-lumiere cm-login-hardware">
+            <ServerStack count={3} />
+          </div>
           <ol className="cm-login-steps">
             <li>
               <span className="cm-login-num">01</span>
@@ -234,7 +241,7 @@ export default function Login({ error, githubEnabled = true, localEnabled = fals
               </div>
               <button
                 type="submit"
-                className={`cm-login-btn ${showGithub ? 'cm-login-btn-secondary' : 'cm-login-btn-primary cm-login-btn-center'}`}
+                className={`cm-login-btn ${showGithub ? 'cm-login-btn-secondary' : 'cm-login-btn-primary cm-login-btn-center btn-cta'}`}
                 disabled={submitting}
               >
                 {submitting && (

@@ -146,6 +146,27 @@ button:focus-visible, a:focus-visible, summary:focus-visible {
   .rows dd b {
     @apply whitespace-nowrap;
   }
+  /* Jauge du disque et sa légende : `--c` est la couleur de chaque part. */
+  .gauge-track { background: #eef1f4; }
+  .gauge-used { --c: #64748b; }
+  .gauge-running { --c: #f59e0b; }
+  .gauge-wanted { --c: #059669; }
+  .gauge-fill { background: var(--c); }
+
+  /* Accueil et bandeau souveraineté */
+  .home-hero {
+    background: linear-gradient(160deg, #ecfdf5 0%, #f8fafc 60%, #fff 100%);
+  }
+  .home-badge {
+    background: rgba(4, 120, 87, 0.1);
+    border-color: rgba(4, 120, 87, 0.2);
+  }
+  .home-title {
+    font-size: clamp(26px, 3.4vw, 40px);
+  }
+  .sov-tag {
+    border-color: rgba(52, 211, 153, 0.35);
+  }
 }
 
 /* ── Deux styles, un seul DOM (docs/STYLES.md) ── */

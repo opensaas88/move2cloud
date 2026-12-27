@@ -1,2 +1,103 @@
 /* Style Lumière : écran de connexion.
-   Toute règle commence par [data-style="lumiere"] (docs/STYLES.md). */
+   Toute règle commence par [data-style="lumiere"] (docs/STYLES.md).
+   Deux moitiés calmes, reprises de dell-stack : ce que fait l'outil, et le
+   formulaire dans un panneau blanc. `login.css` a sa propre palette ; ses
+   variables reprennent ici celles du style. */
+[data-style="lumiere"] .cm-login {
+  --c-accent: var(--text); --c-accent-hover: var(--accent-hover); --c-accent-active: var(--accent-hover);
+  --c-on-brand: var(--text); --c-on-brand-muted: var(--text2);
+  --c-page: var(--bg); --c-surface: var(--bg2); --c-text: var(--text); --c-text-2: var(--text2);
+  --c-border: var(--border); --c-border-input: var(--border);
+  --c-danger: var(--red); --c-danger-soft: color-mix(in srgb, var(--red) 9%, var(--bg2));
+  --c-font: var(--font-sans); --c-font-mono: var(--font-sans); --r-control: 17px;
+  color-scheme: light; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); font-size: 16px; line-height: 1.45;
+}
+[data-style="lumiere"][data-theme="dark"] .cm-login { color-scheme: dark; }
+[data-style="lumiere"] .cm-login ::selection { background: var(--accent-line); }
+
+/* Bascules, dans le coin du panneau blanc */
+[data-style="lumiere"] .cm-login-switch { top: 34px; right: 34px; gap: 8px; }
+[data-style="lumiere"] .cm-login-switch .style-toggle { width: 42px; height: 42px; background: var(--bg3); color: var(--text); }
+[data-style="lumiere"] .cm-login-switch .style-toggle:hover { background: var(--bg4); }
+[data-style="lumiere"] .cm-login-switch .style-toggle:focus-visible { outline-color: var(--text); }
+
+/* À gauche : titre, matériel, trois étapes */
+[data-style="lumiere"] .cm-login-brand-panel { justify-content: space-between; padding: 44px 56px; background: none; }
+[data-style="lumiere"] :is(.cm-login-arcs, .cm-login-num) { display: none; }
+[data-style="lumiere"] .cm-login-brand { font-size: 18px; font-weight: 650; letter-spacing: -0.02em; }
+[data-style="lumiere"] .cm-login-story { max-width: 700px; margin: auto 0; padding: 36px 0; }
+[data-style="lumiere"] .cm-login .cm-login-eyebrow { margin: 0 0 12px; font-size: 17px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+[data-style="lumiere"] .cm-login .cm-login-display { margin: 0; font-size: clamp(40px, 4.7vw, 68px); line-height: 1.03; letter-spacing: -0.042em; }
+/* Les trois étapes disent déjà ce que résume ce paragraphe. */
+[data-style="lumiere"] .cm-login .cm-login-lede { display: none; }
+[data-style="lumiere"] .cm-login-hardware { margin: 48px 0 44px; }
+[data-style="lumiere"] .cm-login-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; max-width: none; }
+[data-style="lumiere"] .cm-login-steps li { display: block; padding: 0; border: 0; }
+[data-style="lumiere"] .cm-login-steps b { display: block; font-size: 16px; letter-spacing: -0.01em; }
+[data-style="lumiere"] .cm-login-steps small { display: block; margin-top: 2px; font-size: 14px; line-height: 1.4; }
+[data-style="lumiere"] .cm-login .cm-login-signature { font-size: 14px; }
+
+/* À droite : le panneau du formulaire */
+[data-style="lumiere"] .cm-login-access { margin: 16px; padding: 88px 32px 48px; border-radius: 36px; background: var(--bg2); }
+[data-style="lumiere"] .cm-login-col { max-width: 400px; }
+/* Le nom est déjà en haut à gauche. */
+[data-style="lumiere"] :is(.cm-login .cm-login-pre, .cm-login-product) { display: none; }
+[data-style="lumiere"] .cm-login .cm-login-title { font-size: 38px; line-height: 1.08; letter-spacing: -0.035em; text-wrap: balance; }
+[data-style="lumiere"] .cm-login .cm-login-sub { font-size: 17px; line-height: 1.4; }
+[data-style="lumiere"] .cm-login-form { gap: 18px; }
+[data-style="lumiere"] .cm-login-field { gap: 8px; }
+[data-style="lumiere"] .cm-login-field label { font-size: 14px; }
+[data-style="lumiere"] .cm-login .cm-login-input { height: 54px; padding: 0 18px; border: 1px solid transparent; background: var(--bg); font-size: 16px; }
+[data-style="lumiere"] .cm-login .cm-login-input::placeholder { color: var(--text3); }
+[data-style="lumiere"] .cm-login .cm-login-input:hover { border-color: var(--accent-line); }
+[data-style="lumiere"] .cm-login .cm-login-input[aria-invalid="true"] { border-color: var(--red); }
+[data-style="lumiere"] .cm-login .cm-login-input:focus { border-color: var(--text); background: var(--bg2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 14%, transparent); }
+[data-style="lumiere"] .cm-login .cm-login-input[aria-invalid="true"]:focus { border-color: var(--red); box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 18%, transparent); }
+/* Le navigateur peint les champs remplis d'office : on garde le fond du style. */
+[data-style="lumiere"] .cm-login .cm-login-input:autofill { -webkit-text-fill-color: var(--text); box-shadow: inset 0 0 0 60px var(--bg); }
+
+/* Bouton noir à flèche : GitHub, ou le formulaire quand il est seul (`btn-cta`). */
+[data-style="lumiere"] .cm-login .cm-login-btn { height: auto; min-height: 56px; border: 0; border-radius: 999px; font-size: 16.5px; line-height: 1.25; transition: background 0.15s, transform 0.15s; }
+[data-style="lumiere"] .cm-login .cm-login-btn:active:not(:disabled) { transform: scale(0.985); }
+[data-style="lumiere"] .cm-login .cm-login-btn-primary {
+  justify-content: space-between; padding: 7px 7px 7px 26px; background: var(--accent-fill); color: var(--on-accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 12px 24px -14px rgba(0, 0, 0, 0.6);
+}
+[data-style="lumiere"] .cm-login a.cm-login-btn-primary svg { width: 42px; height: 42px; padding: 10px; border-radius: 50%; background: var(--on-accent); color: var(--accent-fill); transition: transform 0.2s; }
+[data-style="lumiere"] .cm-login .cm-login-btn-center { justify-content: flex-start; }
+[data-style="lumiere"] .cm-login .cm-login-btn-center::after { margin-left: auto; }
+[data-style="lumiere"] .cm-login .cm-login-btn-secondary { min-height: 52px; background: var(--bg3); font-size: 15.5px; }
+[data-style="lumiere"] .cm-login .cm-login-btn-secondary:hover:not(:disabled) { background: var(--bg4); }
+[data-style="lumiere"] .cm-login .cm-login-btn:disabled { background: var(--bg3); color: var(--text3); box-shadow: none; }
+
+/* Messages et mentions */
+[data-style="lumiere"] .cm-login-alert { align-items: flex-start; padding: 14px 18px; border: 0; color: var(--red); font-size: 15px; }
+[data-style="lumiere"] .cm-login-alert svg { width: 20px; height: 20px; }
+[data-style="lumiere"] .cm-login .cm-login-alert-top { margin-bottom: 22px; }
+[data-style="lumiere"] .cm-login .cm-login-or { margin: 20px 0; font-size: 14px; letter-spacing: 0; text-transform: none; }
+[data-style="lumiere"] .cm-login :is(.cm-login-note, .cm-login-hint) { margin: 0; font-size: 14px; }
+[data-style="lumiere"] .cm-login-rule { margin: 28px 0 10px; border-color: var(--rule); }
+[data-style="lumiere"] .cm-login-details summary { min-height: 42px; font-size: 15px; font-weight: 550; }
+[data-style="lumiere"] .cm-login .cm-login-details p { margin: 0 0 8px; font-size: 15px; }
+[data-style="lumiere"] .cm-login .cm-login-guide { margin: 0; }
+[data-style="lumiere"] .cm-login .cm-login-guide a { display: inline-flex; align-items: center; min-height: 42px; font-size: 15px; font-weight: 550; }
+[data-style="lumiere"] .cm-login .cm-login-guide a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-height: 800px) and (min-width: 900px) {
+  [data-style="lumiere"] .cm-login-brand-panel { padding-block: 34px; }
+  [data-style="lumiere"] .cm-login-story { padding: 20px 0; }
+  [data-style="lumiere"] .cm-login-hardware { max-width: 520px; margin: 30px 0 28px; }
+}
+@media (max-width: 899.98px) {
+  [data-style="lumiere"] .cm-login { grid-template-columns: minmax(0, 1fr); }
+  [data-style="lumiere"] .cm-login-switch { top: 14px; right: 14px; }
+  [data-style="lumiere"] .cm-login-brand-panel { padding: 22px 24px 24px; }
+  [data-style="lumiere"] .cm-login-story { max-width: 560px; margin: 0; padding: 26px 0 0; }
+  [data-style="lumiere"] .cm-login .cm-login-display { font-size: 34px; }
+  [data-style="lumiere"] .cm-login-hardware { margin: 22px 0 0; }
+  [data-style="lumiere"] .cm-login-hardware .server-stack { gap: 4px; }
+  [data-style="lumiere"] .cm-login :is(.cm-login-eyebrow, .cm-login-signature), [data-style="lumiere"] .cm-login-steps { display: none; }
+  [data-style="lumiere"] .cm-login-access { margin: 0; padding: 32px 24px 40px; border-radius: 30px 30px 0 0; }
+  [data-style="lumiere"] .cm-login .cm-login-title { font-size: 30px; }
+  [data-style="lumiere"] .cm-login .cm-login-sub { margin-bottom: 24px; font-size: 16px; }
+}

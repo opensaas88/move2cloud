@@ -17,8 +17,9 @@ L'installation et l'administration du serveur sont décrites dans le [README](ht
 9. [Migrer une VM Windows](#migrer-une-vm-windows)
 10. [Après la migration](#après-la-migration)
 11. [Travailler pour plusieurs clients](#travailler-pour-plusieurs-clients)
-12. [Résoudre un problème](#résoudre-un-problème)
-13. [Glossaire](#glossaire)
+12. [Changer l'apparence](#changer-lapparence)
+13. [Résoudre un problème](#résoudre-un-problème)
+14. [Glossaire](#glossaire)
 
 ## L'essentiel
 
@@ -316,6 +317,18 @@ Un **profil client** garde un jeu d'accès Object Storage et OpenStack séparé.
 > sélectionner n'importe quel profil.
 
 Avant chaque envoi, vérifiez le profil actif dans l'étape « Configuration ».
+
+## Changer l'apparence
+
+L'application a deux styles, **Lumière** et **classique**. Les fonctions sont les mêmes. Les boutons
+sont en haut à droite de l'application, de l'écran de connexion et de ce guide :
+
+- **Style** : passe de Lumière à classique, et inversement.
+- **Thème** (soleil ou lune) : passe du clair au sombre. Il n'apparaît qu'en style Lumière ; le style
+  classique est toujours clair.
+
+Votre choix est gardé dans ce navigateur et ne change rien pour vos collègues. Vous pouvez changer
+d'apparence à tout moment : ce que vous avez saisi à l'écran est conservé.
 
 ## Résoudre un problème
 

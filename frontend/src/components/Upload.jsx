@@ -210,14 +210,14 @@ export default function UploadPanel({ onFileUploaded }) {
   }
 
   return (
-    <div className="card p-6 sm:p-7 space-y-4 animate-slide-up">
+    <div className={`step-upload ${file ? 'has-file' : ''} card p-6 sm:p-7 space-y-4 animate-slide-up`}>
       {/* ── Zone de drop ──────────────────────── */}
       <div
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         onClick={() => !file && fileInputRef.current?.click()}
-        className={`relative border-2 border-dashed rounded-2xl p-10 text-center
+        className={`upload-zone ${dragOver ? 'is-over' : ''} relative border-2 border-dashed rounded-2xl p-10 text-center
           transition-all duration-300 cursor-pointer group
           ${dragOver
             ? 'border-brand-400 bg-brand-50 scale-[1.01]'
@@ -237,18 +237,18 @@ export default function UploadPanel({ onFileUploaded }) {
         {!file ? (
           /* ── État vide : invitation au drop ── */
           <div className="space-y-3">
-            <div className="icon-badge w-14 h-14 bg-white border border-gray-200 mx-auto
+            <div className="upload-icon icon-badge w-14 h-14 bg-white border border-gray-200 mx-auto
               group-hover:bg-brand-50 group-hover:border-brand-200 transition-all duration-300 shadow-card">
               <ArrowUpFromLine className="w-6 h-6 text-gray-400 group-hover:text-brand-500 transition-colors" />
             </div>
             <div>
-              <p className="text-sm font-semibold text-gray-700">
+              <p className="upload-title text-sm font-semibold text-gray-700">
                 Glissez votre fichier <span className="text-brand-600 font-mono">.vmdk</span>,{' '}
                 <span className="text-brand-600 font-mono">.qcow2</span>,{' '}
                 <span className="text-brand-600 font-mono">.ova</span> ou{' '}
                 <span className="text-brand-600 font-mono">vzdump .vma</span> ici
               </p>
-              <p className="text-xs text-gray-400 mt-1">
+              <p className="upload-sub text-xs text-gray-400 mt-1">
                 ou cliquez pour parcourir — Upload direct vers OVH Object Storage
               </p>
             </div>
@@ -257,12 +257,12 @@ export default function UploadPanel({ onFileUploaded }) {
           /* ── Fichier sélectionné ─────────── */
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="icon-badge w-11 h-11 bg-brand-50 border border-brand-100">
+              <div className="upload-disk icon-badge w-11 h-11 bg-brand-50 border border-brand-100">
                 <HardDrive className="w-5 h-5 text-brand-500" />
               </div>
               <div className="text-left">
-                <p className="text-sm font-semibold text-gray-900 font-mono">{file.name}</p>
-                <p className="text-xs text-gray-400">
+                <p className="upload-name text-sm font-semibold text-gray-900 font-mono">{file.name}</p>
+                <p className="upload-meta text-xs text-gray-400">
                   <span className="font-semibold text-gray-500">{FORMAT_LABELS[diskFormatOf(file.name)]}</span>
                   {' · '}{formatSize(file.size)}
                   {file.size > MULTIPART_THRESHOLD
@@ -274,7 +274,7 @@ export default function UploadPanel({ onFileUploaded }) {
 
             {status === 'idle' && (
               <button onClick={(e) => { e.stopPropagation(); handleReset() }}
-                className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors">
+                className="upload-clear p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors">
                 <X className="w-4 h-4" />
               </button>
             )}
@@ -284,28 +284,28 @@ export default function UploadPanel({ onFileUploaded }) {
 
       {/* ── Barre de progression ──────────────── */}
       {(status === 'uploading' || status === 'done') && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs">
+        <div className="upload-progress space-y-2">
+          <div className="upload-state flex items-center justify-between text-xs">
             <span className="text-gray-500 font-medium">
               {status === 'done' ? 'Upload terminé' : `Upload en cours… ${progress}%`}
             </span>
             {status === 'uploading' && (
               <button onClick={handleCancel}
-                className="text-red-500 hover:text-red-600 font-medium transition-colors">
+                className="cfg-btn text-red-500 hover:text-red-600 font-medium transition-colors">
                 Annuler
               </button>
             )}
           </div>
-          <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
+          <div className="upload-bar h-2 bg-gray-100 rounded-full overflow-hidden">
             <div
               className={`h-full rounded-full transition-all duration-500 ease-out
-                ${status === 'done' ? 'bg-brand-500' : 'bg-gradient-to-r from-accent-500 to-accent-400'}`}
+                ${status === 'done' ? 'tone-ok bg-brand-500' : 'is-running bg-gradient-to-r from-accent-500 to-accent-400'}`}
               style={{ width: `${progress}%` }}
             />
           </div>
           {/* Débit + temps restant estimé */}
           {status === 'uploading' && speed > 0 && (
-            <div className="flex items-center justify-between text-[11px] text-gray-400">
+            <div className="upload-rate flex items-center justify-between text-[11px] text-gray-400">
               <span>{formatSpeed(speed)}</span>
               <span>~{formatDuration(eta)} restant</span>
             </div>
@@ -315,7 +315,7 @@ export default function UploadPanel({ onFileUploaded }) {
 
       {/* ── Message d'erreur ──────────────────── */}
       {error && (
-        <div className="flex items-start gap-2 px-3.5 py-2.5 bg-red-50 border border-red-100
+        <div className="upload-note flex items-start gap-2 px-3.5 py-2.5 bg-red-50 border border-red-100
           rounded-xl text-xs text-red-600">
           <AlertTriangle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
           <span>{error}</span>
@@ -324,7 +324,7 @@ export default function UploadPanel({ onFileUploaded }) {
 
       {/* ── Succès ────────────────────────────── */}
       {status === 'done' && (
-        <div className="flex items-center gap-2 px-3.5 py-2.5 bg-brand-50 border border-brand-100
+        <div className="upload-note tone-ok flex items-center gap-2 px-3.5 py-2.5 bg-brand-50 border border-brand-100
           rounded-xl text-xs text-brand-700">
           <FileCheck className="w-3.5 h-3.5 flex-shrink-0" />
           <span className="font-mono">{s3Key || `vmdk-uploads/${file?.name}`}</span>
@@ -336,7 +336,7 @@ export default function UploadPanel({ onFileUploaded }) {
         <button
           onClick={handleUpload}
           disabled={uploading}
-          className="w-full py-3 rounded-xl text-sm font-semibold transition-all duration-200
+          className="btn-cta w-full py-3 rounded-xl text-sm font-semibold transition-all duration-200
             bg-brand-500 text-white shadow-card
             hover:bg-brand-600 hover:shadow-card-hover active:scale-[0.99] disabled:opacity-50"
         >

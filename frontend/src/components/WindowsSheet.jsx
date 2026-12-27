@@ -84,19 +84,19 @@ export default function WindowsSheet({ imageKey, imageLabel, osType, diskBus, fi
 
   return (
     <div role="region" aria-label="Fiche Windows"
-      className="col-span-2 border border-brand-200 bg-brand-50 rounded-da p-3.5">
-      <div className="flex items-center gap-2 font-black text-sm text-brand-600">
+      className="win-sheet col-span-2 border border-brand-200 bg-brand-50 rounded-da p-3.5">
+      <div className="win-title flex items-center gap-2 font-black text-sm text-brand-600">
         <WindowsLogo /> Migration d'une VM Windows
       </div>
-      <p className="text-[12.5px] text-brand-600 mt-1 mb-2.5">
+      <p className="win-lede text-[12.5px] text-brand-600 mt-1 mb-2.5">
         Quelques points à régler sur la VM avant l'export, puis à vérifier au premier démarrage.
       </p>
       <ul className="flex flex-wrap gap-1.5 mb-2.5" aria-label="État des réglages Windows">
         {chips.map(c => (
           <li key={c.label}
-            className={`inline-flex items-center gap-1 text-[11.5px] font-bold px-2 py-0.5 rounded-full border
+            className={`win-chip inline-flex items-center gap-1 text-[11.5px] font-bold px-2 py-0.5 rounded-full border
               ${c.level === 'ok'
-                ? 'bg-white border-brand-200 text-brand-600'
+                ? 'tone-ok bg-white border-brand-200 text-brand-600'
                 : 'bg-amber-50 border-amber-300 text-amber-800'}`}>
             <span aria-hidden="true" className={c.level === 'ok' ? 'text-brand-fill' : 'font-black'}>
               {c.level === 'ok' ? '✓' : '!'}
@@ -106,7 +106,7 @@ export default function WindowsSheet({ imageKey, imageLabel, osType, diskBus, fi
           </li>
         ))}
       </ul>
-      <div className="flex items-center gap-2.5 text-xs font-bold text-brand-600 mb-3">
+      <div className="win-progress flex items-center gap-2.5 text-xs font-bold text-brand-600 mb-3">
         <span>Checklist : {done} / {total}</span>
         <div className="flex-1 h-1.5 rounded bg-brand-100 overflow-hidden" role="progressbar"
           aria-label="Avancement de la checklist Windows" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
@@ -123,13 +123,13 @@ export default function WindowsSheet({ imageKey, imageLabel, osType, diskBus, fi
         </button>
       </div>
       {printBlocked && (
-        <p role="status" className="text-[11.5px] text-amber-800 mt-2">
+        <p role="status" className="win-blocked text-[11.5px] text-amber-800 mt-2">
           La fenêtre d'impression a été bloquée par le navigateur : autorisez les fenêtres pour ce site.
         </p>
       )}
       {open && (
         <Suspense fallback={
-          <div className="fixed inset-0 z-50 grid place-items-center bg-navy/40" role="status">
+          <div className="win-veil fixed inset-0 z-50 grid place-items-center bg-navy/40" role="status">
             <Loader2 className="w-6 h-6 text-white animate-spin" aria-label="Chargement de l'assistant" />
           </div>
         }>
