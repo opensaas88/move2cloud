@@ -31,6 +31,24 @@ export function formatSpeed(bytesPerSec) {
 /** Statuts terminaux d'une tâche de migration. */
 export const TERMINAL_STATUSES = ['completed', 'failed']
 
+/** Vrai si au moins une tâche n'est pas terminée. */
+export function hasActiveTask(tasks) {
+  return tasks.some(t => !TERMINAL_STATUSES.includes(t.status))
+}
+
+/**
+ * Ajoute aux tâches affichées celles que le serveur connaît déjà (retour sur
+ * l'écran, rechargement de la page). Une tâche déjà affichée n'est ni
+ * dupliquée ni remplacée : son suivi temps réel est plus récent.
+ * @param {Array<{task_id: string}>} current - tâches affichées
+ * @param {Array<{task_id: string}>} fetched - tâches renvoyées par l'API
+ * @returns {Array}
+ */
+export function restoreTaskList(current, fetched) {
+  const known = new Set(current.map(t => t.task_id))
+  return [...current, ...(fetched || []).filter(t => !known.has(t.task_id))]
+}
+
 /**
  * Fusionne la liste des tâches affichées avec celle renvoyée par l'API.
  * Fonction pure : le calcul de `anyActive` ne dépend pas du moment où React
@@ -43,5 +61,5 @@ export function mergeTaskList(current, fetched) {
   const byId = {}
   ;(fetched || []).forEach(t => { byId[t.task_id] = t })
   const tasks = current.map(t => byId[t.task_id] || t)
-  return { tasks, anyActive: tasks.some(t => !TERMINAL_STATUSES.includes(t.status)) }
+  return { tasks, anyActive: hasActiveTask(tasks) }
 }

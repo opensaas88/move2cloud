@@ -18,6 +18,7 @@ import {
   ShieldAlert, HardDrive, Home, AlertTriangle, X,
 } from 'lucide-react'
 import { listBuckets, browseBucket, preflightImage } from '../api/client'
+import { apiErrorMessage } from '../utils/errors'
 import { formatSize } from '../utils/format'
 import { FORMAT_LABELS, PLATFORMS, breadcrumbs, folderLabel, isArchiveFormat, selectionId } from '../utils/disk'
 
@@ -43,11 +44,6 @@ function describePreflight(report) {
   return parts.filter(Boolean).join(', ')
 }
 
-/** Extrait un message d'erreur lisible d'une réponse axios. */
-function errorMessage(err) {
-  return err?.response?.data?.detail || err?.message || 'Erreur inconnue'
-}
-
 export default function BucketBrowser({ selected, onChange }) {
   const [buckets, setBuckets] = useState([])
   const [bucket, setBucket] = useState('')
@@ -68,7 +64,7 @@ export default function BucketBrowser({ selected, onChange }) {
         const configured = list.find(b => b.configured) || list[0]
         if (configured) setBucket(configured.name)
       })
-      .catch(err => setError(errorMessage(err)))
+      .catch(err => setError(apiErrorMessage(err)))
   }, [])
 
   // Recharger la liste à chaque changement de bucket / dossier / mode
@@ -91,7 +87,7 @@ export default function BucketBrowser({ selected, onChange }) {
         ? { folders, images: withBucket, nextToken }
         : { folders: [...prev.folders, ...folders], images: [...prev.images, ...withBucket], nextToken })
     } catch (err) {
-      setError(errorMessage(err))
+      setError(apiErrorMessage(err))
       if (reset) setListing({ folders: [], images: [], nextToken: null })
     } finally {
       setLoading(false)
@@ -129,7 +125,7 @@ export default function BucketBrowser({ selected, onChange }) {
       const res = await preflightImage(img.key, img.bucket)
       setChecks(prev => ({ ...prev, [id]: { loading: false, ...res.data } }))
     } catch (err) {
-      setChecks(prev => ({ ...prev, [id]: { loading: false, error: errorMessage(err) } }))
+      setChecks(prev => ({ ...prev, [id]: { loading: false, error: apiErrorMessage(err) } }))
     }
   }
 

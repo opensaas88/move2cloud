@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatSize, mergeTaskList } from './format'
+import { formatSize, mergeTaskList, restoreTaskList } from './format'
 
 describe('formatSize', () => {
   it('gère zéro et valeurs invalides', () => {
@@ -35,5 +35,13 @@ describe('mergeTaskList', () => {
 
   it('garde une tâche absente de la réponse (évincée) telle quelle', () => {
     expect(mergeTaskList([t('a', 'failed')], []).tasks).toEqual([t('a', 'failed')])
+  })
+})
+
+describe('restoreTaskList', () => {
+  it('ajoute les tâches du serveur sans dupliquer ni remplacer celles affichées', () => {
+    const shown = { task_id: 'a', status: 'converting', progress: 50 }
+    const older = { task_id: 'b', status: 'completed', progress: 100 }
+    expect(restoreTaskList([shown], [{ ...shown, progress: 40 }, older])).toEqual([shown, older])
   })
 })

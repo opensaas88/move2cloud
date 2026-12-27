@@ -68,25 +68,21 @@ les efface.
 
 | Variable | Obligatoire | Valeur par défaut | Rôle | Lue dans |
 |---|---|---|---|---|
-| `API_TOKEN` | voir mise en garde | vide (désactivé) | Jeton exigé dans l'en-tête `X-API-Token` sur `/api/*` | `backend/app/config.py:58` |
-| `GITHUB_CLIENT_ID` | voir mise en garde | vide | Avec le secret, active la page de connexion GitHub | `backend/app/config.py:63` |
-| `GITHUB_CLIENT_SECRET` | voir mise en garde | vide | **Secret** de l'OAuth App GitHub | `backend/app/config.py:64` |
+| `API_TOKEN` | voir ci-dessous | vide (désactivé) | Jeton exigé dans l'en-tête `X-API-Token` sur `/api/*` | `backend/app/config.py:58` |
+| `GITHUB_CLIENT_ID` | voir ci-dessous | vide | Avec le secret, active la page de connexion GitHub | `backend/app/config.py:63` |
+| `GITHUB_CLIENT_SECRET` | voir ci-dessous | vide | **Secret** de l'OAuth App GitHub | `backend/app/config.py:64` |
 | `GITHUB_REDIRECT_URI` | non | dérivée de la requête | URL de callback forcée | `backend/app/config.py:66` |
-| `GITHUB_ALLOWED_LOGINS` | **oui si OAuth actif** | vide = **tout compte GitHub** | Logins GitHub autorisés (CSV) | `backend/app/config.py:68` |
+| `GITHUB_ALLOWED_LOGINS` | **oui si OAuth actif** | vide (démarrage refusé si OAuth actif) | Logins GitHub autorisés (CSV) | `backend/app/config.py:68` |
 | `LOCAL_USERS_FILE` | non | vide (désactivé) | Fichier JSON des comptes locaux identifiant / mot de passe (voir « Comptes locaux ») | `backend/app/config.py` |
 | `SESSION_SECRET` | **oui si OAuth ou comptes locaux** | valeur de développement connue | **Secret** de signature des cookies de session (≥ 32 caractères) | `backend/app/config.py:70` |
 | `FRONTEND_URL` | non | `/` | Redirection après connexion | `backend/app/config.py:72` |
 | `CORS_ORIGINS` | en production | origines `localhost`, `127.0.0.1` et `frontend`, ports 3000 et 5173 | Origines autorisées (backend et bucket), CSV | `backend/app/config.py:142` |
 
-> **Mise en garde — authentification ouverte par défaut.** Si ni `API_TOKEN` ni le couple
-> `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` ne sont définis, toutes les routes `/api/*`
-> répondent sans authentification (`backend/app/main.py:111-112`) : lecture des buckets,
-> URL pré-signées d'écriture, import dans le projet OpenStack. **Ne jamais exposer une instance
-> sans l'une de ces deux méthodes.**
-
-> **Mise en garde — liste blanche vide = tout compte GitHub.** Avec l'OAuth actif et
-> `GITHUB_ALLOWED_LOGINS` vide, n'importe quel compte GitHub se connecte
-> (`backend/app/routers/auth.py:133-136`). Toujours renseigner cette liste.
+> **Authentification obligatoire.** Le backend refuse de démarrer si aucune méthode n'est
+> configurée (`API_TOKEN`, OAuth GitHub ou comptes locaux), ou si l'OAuth GitHub est active sans
+> `GITHUB_ALLOWED_LOGINS` (`backend/app/auth_policy.py`). Sur un poste de développement seulement,
+> `ALLOW_UNAUTHENTICATED_DEV=1` rétablit le mode ouvert : **ne jamais exposer une telle instance.**
+> Voir [Authentification](#authentification-obligatoire).
 
 > **Mise en garde — `SESSION_SECRET`.** La valeur par défaut du code est publique : avec elle, un
 > cookie de session se forge. Le démarrage est donc **refusé** si GitHub ou des comptes locaux sont
@@ -165,8 +161,8 @@ avoir vérifié la présence de Docker. Pour la préparation virt-v2v, vérifier
 curl -s localhost:8000/api/conversion/capabilities   # windows_ready: true attendu
 ```
 
-Il n'y a pas de compte de démonstration : sans authentification configurée, l'application est
-ouverte (voir la mise en garde de « Configuration »).
+Il n'y a pas de compte de démonstration : sans authentification configurée, le backend ne démarre
+pas (voir « Authentification obligatoire » dans « Configuration »).
 
 ### Sans Docker (développement)
 
@@ -206,8 +202,8 @@ produit une image Nginx qui sert le build et relaie `/api/` vers `http://backend
 
 Avant toute exposition hors du poste :
 
-- définir `API_TOKEN` ou l'OAuth GitHub **avec** `GITHUB_ALLOWED_LOGINS` et un `SESSION_SECRET`
-  propre (voir « Configuration ») ;
+- configurer l'OAuth GitHub (avec `GITHUB_ALLOWED_LOGINS`) ou des comptes locaux, avec un
+  `SESSION_SECRET` propre, et ne pas définir `ALLOW_UNAUTHENTICATED_DEV` ;
 - restreindre `CORS_ORIGINS` à l'origine réelle du frontend ;
 - servir en HTTPS ;
 - dimensionner `TEMP_DIR` (volume `conversion-data`, `docker-compose.yml:24`) à au moins deux
@@ -217,11 +213,9 @@ Il n'y a ni base de données ni migration : tâches et identifiants vivent en m�
 Un redémarrage (y compris `scripts/hotpatch.sh`, qui envoie `SIGHUP` au processus principal)
 efface les identifiants saisis et l'historique, et abandonne les migrations en cours.
 
-> **Mise en garde — profils clients.** Le profil client actif est **global au processus**,
-> partagé par tous les utilisateurs connectés (`backend/app/config.py:208-218`). Deux opérateurs
-> qui travaillent en même temps pour deux clients différents peuvent envoyer le disque de l'un
-> dans le bucket de l'autre. Un seul opérateur à la fois par instance tant que ce point n'est pas
-> corrigé.
+> **Mise en garde — profils clients.** Le profil actif est propre à la session de chaque opérateur,
+> mais ce n'est pas un contrôle d'accès : tout utilisateur authentifié peut sélectionner n'importe
+> quel profil. Voir [Profils clients](#profils-clients-multi-tenant-msp).
 
 > **Mise en garde — « Tester la connexion » réécrit le CORS du bucket.** Le test Object Storage
 > appelle `configure_bucket_cors()` (`backend/app/services/s3_service.py:578-588`), qui remplace
