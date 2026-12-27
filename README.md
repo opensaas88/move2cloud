@@ -152,13 +152,13 @@ docker compose up --build
 ```
 
 - Frontend : http://localhost:5173 (`docker-compose.yml:44`)
-- Documentation de l'API : http://localhost:8000/docs (`docker-compose.yml:17`)
+- Documentation de l'API : http://localhost:8880/docs (`docker-compose.yml`, port de l'hôte réglable par `BACKEND_PORT`)
 
 `./scripts/start.sh` fait la même chose en arrière-plan (`docker compose up --build -d`) après
 avoir vérifié la présence de Docker. Pour la préparation virt-v2v, vérifier les dépendances :
 
 ```bash
-curl -s localhost:8000/api/conversion/capabilities   # windows_ready: true attendu
+curl -s localhost:8880/api/conversion/capabilities   # windows_ready: true attendu
 ```
 
 Il n'y a pas de compte de démonstration : sans authentification configurée, le backend ne démarre
@@ -168,14 +168,14 @@ pas (voir « Authentification obligatoire » dans « Configuration »).
 
 ```bash
 # Backend (depuis backend/, venv activé)
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8880
 
 # Frontend (dans un autre terminal, depuis frontend/)
 npm run dev
 ```
 
 > En dev hors Docker, le proxy Vite cible `http://backend:8000` (nom de service Docker,
-> `frontend/vite.config.js`). Adaptez `server.proxy['/api'].target` vers `http://localhost:8000`.
+> `frontend/vite.config.js`). Adaptez `server.proxy['/api'].target` vers `http://localhost:8880`.
 
 ### Tests et vérifications avant commit
 
@@ -231,7 +231,7 @@ efface les identifiants saisis et l'historique, et abandonne les migrations en c
 - **virt-v2v très lent** → l'appliance libguestfs tourne en émulation → décommenter
   `devices: /dev/kvm` dans `docker-compose.yml:32-33` si l'hôte expose `/dev/kvm`.
 - **Le frontend lancé hors Docker n'atteint pas l'API** → le proxy Vite vise `backend:8000`
-  (`frontend/vite.config.js`) → le pointer vers `http://localhost:8000`.
+  (`frontend/vite.config.js`) → le pointer vers `http://localhost:8880`.
 - **Une modification de `backend/.env` n'est pas prise en compte (Docker)** → le fichier est
   copié dans l'image au build → `docker compose up --build`.
 - **Identifiants et tâches disparus** → redémarrage du backend (état en mémoire) → ressaisir les
@@ -333,7 +333,7 @@ Le journal de virt-v2v (étapes, avertissements, messages) est repris dans la t�
 ```bash
 ./scripts/fetch-v2v-tools.sh        # virtio-win.iso + rhsrvany.exe → ./v2v-tools/
 docker compose up -d --build backend
-curl -s localhost:8000/api/conversion/capabilities   # windows_ready: true attendu
+curl -s localhost:8880/api/conversion/capabilities   # windows_ready: true attendu
 ```
 
 - **KVM** : décommentez `devices: /dev/kvm` dans `docker-compose.yml` si l'hôte l'expose ;
