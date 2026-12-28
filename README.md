@@ -193,19 +193,47 @@ n'est pas installé. Des hooks `pre-commit` sont déclarés dans `.pre-commit-co
 
 ## Déploiement
 
-`docker-compose.yml` est un environnement de **développement** (`docker-compose.yml:1-5`) : le
-frontend y tourne en serveur Vite (`npm run dev`, `docker-compose.yml:48`). `frontend/Dockerfile`
-produit une image Nginx qui sert le build et relaie `/api/` vers `http://backend:8000`
-(streaming SSE réglé), mais aucun fichier de composition ne l'utilise.
+### Sur un VPS (recommandé)
 
-<!-- à confirmer : cible et procédure de production (hôte, reverse proxy HTTPS, utilisation de frontend/Dockerfile), et procédure de retour arrière — rien dans le dépôt ne les décrit. -->
+Il faut un VPS **Debian 12 ou 13** en x86_64, réservé à l'application, et un nom de domaine. Conseillé :
+**24 Go de RAM** et **plus de 500 Go de disque** ; en dessous, le script avertit et continue.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/opensaas88/cloud-migration-app-vmware-openstack/main/install.sh -o install.sh
+sudo bash install.sh
+```
+
+Le script affiche l'adresse IP publique à déclarer dans le DNS, attend que le domaine pointe dessus, puis installe Docker,
+l'application et Traefik avec un certificat Let's Encrypt. Il termine par l'adresse, un identifiant et un mot de passe
+aléatoire, affiché une seule fois. Les ports 80 et 443 doivent être libres sur le serveur et ouverts chez l'hébergeur.
+
+| Besoin | Commande |
+|---|---|
+| Mettre à jour | `sudo bash /opt/cloud-migration/install.sh` |
+| Remplacer le mot de passe | `sudo bash /opt/cloud-migration/install.sh --nouveau-mot-de-passe` |
+| Changer de domaine | `sudo bash /opt/cloud-migration/install.sh --domaine nouveau.exemple.fr` |
+| Conversions sur un disque dédié | `sudo bash install.sh --donnees /mnt/disque` |
+| Sans aucune question | `sudo bash install.sh --domaine … --email … --oui` |
+
+Une mise à jour peut redémarrer l'application : elle efface alors les accès saisis et interrompt les migrations en cours.
+
+- **Fichiers** : `docker-compose.prod.yml` (Traefik, interface Nginx, API), `deploy/traefik/routes.yml` (routes),
+  `docker-compose.kvm.yml` (ajouté si le VPS expose `/dev/kvm`). Le script écrit `.env` et `secrets/`, tous deux hors git.
+- **Réglages facultatifs** (GitHub, SMTP…) : les écrire dans `/opt/cloud-migration/secrets/backend.env`, au format de
+  `backend/.env.example`, puis `docker compose up -d` dans `/opt/cloud-migration`.
+- **Autres comptes** : voir « Comptes locaux ».
+- **Tests du script** : `./scripts/test-install.sh`.
+
+### Autrement
+
+`docker-compose.yml` est un environnement de **développement** : l'interface y tourne en serveur Vite (`npm run dev`).
 
 Avant toute exposition hors du poste :
 
 - configurer l'OAuth GitHub (avec `GITHUB_ALLOWED_LOGINS`) ou des comptes locaux, avec un
   `SESSION_SECRET` propre, et ne pas définir `ALLOW_UNAUTHENTICATED_DEV` ;
 - restreindre `CORS_ORIGINS` à l'origine réelle du frontend ;
-- servir en HTTPS ;
+- servir en HTTPS, avec `SESSION_COOKIE_SECURE=true` ;
 - dimensionner `TEMP_DIR` (volume `conversion-data`, `docker-compose.yml:24`) à au moins deux
   fois la taille des plus gros disques migrés.
 

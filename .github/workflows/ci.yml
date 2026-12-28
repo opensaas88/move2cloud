@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
 
-# Moindre privilège (CICD-03) : les trois jobs ne font que lire le dépôt.
+# Moindre privilège (CICD-03) : les jobs ne font que lire le dépôt.
 permissions:
   contents: read
 
@@ -64,6 +64,20 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  installateur:
+    name: Installateur VPS (shellcheck + tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Shellcheck
+        run: shellcheck install.sh scripts/*.sh
+
+      - name: Tests d'install.sh
+        run: ./scripts/test-install.sh
 
   security:
     name: Scan vulnérabilités (Trivy)

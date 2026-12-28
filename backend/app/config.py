@@ -82,6 +82,9 @@ class Settings(BaseSettings):
     local_users_file: str = ""
     # Clé de signature des cookies de session. À DÉFINIR en production.
     session_secret: str = "dev-only-change-me-please-32chars-min"
+    # Cookie de session envoyé en HTTPS seulement. À activer derrière un proxy
+    # HTTPS ; en HTTP (poste de développement), la connexion ne tiendrait pas.
+    session_cookie_secure: bool = False
     # URL de redirection du frontend après connexion réussie.
     frontend_url: str = "/"
 

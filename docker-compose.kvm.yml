@@ -1,0 +1,8 @@
+# Accélération KVM de virt-v2v, ajoutée par install.sh quand le VPS expose /dev/kvm.
+services:
+  backend:
+    devices:
+      - /dev/kvm:/dev/kvm
+    # Groupe propriétaire de /dev/kvm sur l'hôte : le backend ne tourne pas en root.
+    group_add:
+      - "${KVM_GID:?lancer install.sh}"
