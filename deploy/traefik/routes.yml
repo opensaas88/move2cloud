@@ -1,0 +1,37 @@
+# Routes Traefik du déploiement VPS (docker-compose.prod.yml).
+#
+# Déclarées dans un fichier, et non par étiquettes Docker : Traefik n'a pas besoin
+# du socket Docker, qui donnerait la main sur tout le serveur à qui le compromettrait.
+# APP_DOMAIN vient de l'environnement du conteneur (modèle Go).
+http:
+  routers:
+    # L'API va droit au backend : il reçoit ainsi l'adresse réelle du visiteur, sur
+    # laquelle repose le blocage après 5 échecs de connexion.
+    api:
+      rule: 'Host(`{{ env "APP_DOMAIN" }}`) && PathPrefix(`/api/`)'
+      entryPoints: [websecure]
+      service: backend
+      middlewares: [securite]
+      tls: { certResolver: letsencrypt }
+    interface:
+      rule: 'Host(`{{ env "APP_DOMAIN" }}`)'
+      entryPoints: [websecure]
+      service: frontend
+      middlewares: [securite]
+      tls: { certResolver: letsencrypt }
+
+  services:
+    backend:
+      loadBalancer:
+        servers: [{ url: 'http://backend:8000' }]
+    frontend:
+      loadBalancer:
+        servers: [{ url: 'http://frontend:80' }]
+
+  middlewares:
+    securite:
+      headers:
+        stsSeconds: 31536000
+        contentTypeNosniff: true
+        frameDeny: true
+        referrerPolicy: strict-origin-when-cross-origin

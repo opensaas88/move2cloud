@@ -1,0 +1,84 @@
+# ──────────────────────────────────────────────
+#  Cloud Migration Tool — déploiement sur un VPS
+#  Traefik (HTTPS Let's Encrypt) → interface (Nginx) et API (FastAPI).
+#
+#  Mis en place par ./install.sh, qui écrit le .env lu ici
+#  (COMPOSE_FILE, APP_DOMAIN, ACME_EMAIL, SESSION_SECRET…).
+#  Seuls les ports 80 et 443 sont publiés.
+# ──────────────────────────────────────────────
+
+x-journaux: &journaux
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
+services:
+  traefik:
+    image: traefik:v3.7
+    command:
+      - --providers.file.filename=/etc/traefik/routes.yml
+      - --entryPoints.web.address=:80
+      - --entryPoints.web.http.redirections.entryPoint.to=websecure
+      - --entryPoints.web.http.redirections.entryPoint.scheme=https
+      - --entryPoints.websecure.address=:443
+      - --certificatesResolvers.letsencrypt.acme.email=${ACME_EMAIL:?lancer install.sh}
+      - --certificatesResolvers.letsencrypt.acme.storage=/acme/acme.json
+      - --certificatesResolvers.letsencrypt.acme.httpChallenge.entryPoint=web
+      - --global.sendAnonymousUsage=false
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?lancer install.sh}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/traefik/routes.yml:/etc/traefik/routes.yml:ro
+      - acme:/acme
+    security_opt: ["no-new-privileges:true"]
+    logging: *journaux
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    image: cloud-migration-frontend:local
+    depends_on:
+      # Nginx refuse de démarrer si le nom « backend » n'existe pas encore.
+      backend: { condition: service_healthy }
+    logging: *journaux
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    image: cloud-migration-backend:local
+    # Le port 8000 n'est joignable que depuis le réseau Docker : l'en-tête
+    # X-Forwarded-For vient donc de Traefik, qui remplace celui du visiteur.
+    command: >-
+      uvicorn app.main:app --host 0.0.0.0 --port 8000
+      --proxy-headers --forwarded-allow-ips=*
+    environment:
+      TEMP_DIR: /tmp/cloud-migration
+      LOG_FORMAT: json
+      SESSION_SECRET: ${SESSION_SECRET:?lancer install.sh}
+      SESSION_COOKIE_SECURE: "true"
+      LOCAL_USERS_FILE: /run/secrets/local_users.json
+      CORS_ORIGINS: https://${APP_DOMAIN}
+    env_file:
+      # Réglages facultatifs (GitHub, SMTP…), voir backend/.env.example.
+      - path: ./secrets/backend.env
+        required: false
+    secrets:
+      - local_users.json
+    volumes:
+      # Nom de volume, ou chemin d'un disque dédié (install.sh --donnees).
+      - ${CONVERSION_DATA:-conversion-data}:/tmp/cloud-migration
+      - ./v2v-tools/virtio-win:/usr/share/virtio-win:ro
+      - ./v2v-tools/virt-tools:/usr/share/virt-tools:ro
+    shm_size: "2gb"
+    logging: *journaux
+    restart: unless-stopped
+
+secrets:
+  local_users.json:
+    file: ./secrets/local_users.json
+
+volumes:
+  acme:
+  conversion-data:

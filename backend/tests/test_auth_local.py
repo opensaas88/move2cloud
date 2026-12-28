@@ -280,3 +280,28 @@ def test_policy_without_any_method_still_refuses(tmp_path):
     with pytest.raises(AuthConfigurationError) as exc:
         check_auth_configuration(cfg)
     assert "LOCAL_USERS_FILE" in str(exc.value)
+
+
+# ── Cookie derrière un proxy HTTPS ───────────
+
+@pytest.mark.parametrize("secure", ["true", "false"])
+def test_session_cookie_secure_follows_setting(tmp_path, secure):
+    """SESSION_COOKIE_SECURE ajoute l'attribut Secure ; lu au démarrage, donc dans un autre processus."""
+    path = tmp_path / "users.json"
+    path.write_text(json.dumps([
+        {"username": "operateur1", "passwordHash": hash_password(PASSWORD, **FAST)},
+    ]))
+    code = (
+        "from fastapi.testclient import TestClient; from app.main import app; "
+        "r = TestClient(app).post('/api/auth/login', "
+        f"json={{'username': 'operateur1', 'password': '{PASSWORD}'}}); "
+        "print(r.status_code, 'secure' in r.headers['set-cookie'].lower())"
+    )
+    env = {
+        **os.environ, "LOCAL_USERS_FILE": str(path), "SESSION_SECRET": "s" * 48,
+        "SESSION_COOKIE_SECURE": secure, "TEMP_DIR": str(tmp_path),
+    }
+    out = subprocess.run(
+        [sys.executable, "-c", code], cwd=BACKEND_DIR, env=env, capture_output=True, text=True, check=True,
+    )
+    assert out.stdout.split()[-2:] == ["200", str(secure == "true")]

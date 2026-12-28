@@ -161,7 +161,7 @@ app.add_middleware(
     secret_key=app_settings.session_secret,
     session_cookie="cmt_session",
     same_site="lax",
-    https_only=False,
+    https_only=app_settings.session_cookie_secure,
 )
 
 

@@ -2,7 +2,7 @@
 
 Ce guide s'adresse aux opérateurs qui migrent des machines virtuelles VMware, Proxmox ou KVM vers
 OVHcloud Public Cloud avec Cloud Migration. Il ne demande pas de connaître le code.
-L'installation et l'administration du serveur sont décrites dans le [README](https://github.com/opensaas88/cloud-migration-app-vmware-openstack/blob/main/README.md).
+L'installation et l'administration du serveur sont décrites dans le [README](https://github.com/opensaas88/move2cloud/blob/main/README.md).
 
 ## Sommaire
 
