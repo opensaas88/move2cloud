@@ -282,6 +282,14 @@ def test_policy_without_any_method_still_refuses(tmp_path):
     assert "LOCAL_USERS_FILE" in str(exc.value)
 
 
+# ── Garde et en-tête Host ─────────────────────
+
+@pytest.mark.parametrize("host", ["testserver", "x/api/auth/?", "x/y?", "x/y#"])
+def test_guard_ignores_host_header(client, users_file, host):
+    """Le garde protège la route servie, quel que soit l'en-tête Host envoyé (CVE-2026-48710)."""
+    assert client.get("/api/settings/profiles", headers={"Host": host}).status_code == 401
+
+
 # ── Cookie derrière un proxy HTTPS ───────────
 
 @pytest.mark.parametrize("secure", ["true", "false"])

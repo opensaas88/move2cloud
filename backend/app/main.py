@@ -98,7 +98,9 @@ def _session_is_valid(user, oauth: bool, local: bool) -> bool:
 
 @app.middleware("http")
 async def auth_guard(request: Request, call_next):
-    path = request.url.path
+    # Chemin tel que le routeur le voit. `request.url` est reconstruite avec l'en-tête
+    # Host, que le client choisit : elle peut désigner une autre route (CVE-2026-48710).
+    path = request.scope["path"]
 
     # Hors API, préflight CORS, ou routes d'auth : laisser passer.
     if (
