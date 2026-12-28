@@ -31,6 +31,7 @@ Example:
     ...                           DiskBus.SCSI, caps, report)
 """
 
+import dataclasses
 import functools
 import logging
 import os
@@ -117,21 +118,33 @@ class V2vCapabilities:
         }
 
 
+def _has_drivers(path: str) -> bool:
+    """
+    Vrai si `path` est une ISO non vide ou un répertoire contenant des pilotes.
+
+    L'image Docker crée toujours `/usr/share/virtio-win` : l'existence du
+    répertoire ne prouve rien, on y cherche au moins un fichier `.inf`.
+    """
+    if os.path.isfile(path):
+        return os.path.getsize(path) > 0
+    return any(name.lower().endswith(".inf") for _, _, files in os.walk(path) for name in files)
+
+
 def _resolve_virtio_win() -> Optional[str]:
-    """Chemin virtio-win configuré (`VIRTIO_WIN`) ou emplacement standard existant."""
+    """Chemin virtio-win configuré (`VIRTIO_WIN`) ou emplacement standard contenant des pilotes."""
     candidates = [settings.virtio_win] if settings.virtio_win else list(_DEFAULT_VIRTIO_WIN)
-    return next((path for path in candidates if path and os.path.exists(path)), None)
+    return next((path for path in candidates if path and _has_drivers(path)), None)
 
 
 @functools.lru_cache(maxsize=1)
-def capabilities() -> V2vCapabilities:
+def _probe_binary() -> V2vCapabilities:
     """
-    Détecte virt-v2v et ses dépendances (résultat mis en cache par processus ;
-    `capabilities.cache_clear()` pour forcer une nouvelle détection).
+    Interroge le binaire virt-v2v (version, options). Mis en cache par processus :
+    il fait partie de l'image et ne change pas en cours de route.
     """
     binary = shutil.which(settings.virt_v2v_binary)
     if not binary:
-        return V2vCapabilities(virtio_win=_resolve_virtio_win(), kvm=os.path.exists("/dev/kvm"))
+        return V2vCapabilities()
     try:
         version = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=30).stdout
         help_text = subprocess.run([binary, "--help"], capture_output=True, text=True, timeout=30).stdout
@@ -142,6 +155,18 @@ def capabilities() -> V2vCapabilities:
         available=True,
         version=version.strip().removeprefix("virt-v2v").strip() or None,
         block_driver_option="--block-driver" in help_text,
+    )
+
+
+def capabilities() -> V2vCapabilities:
+    """
+    Détecte virt-v2v et ses dépendances.
+
+    Les pilotes et l'outil de premier démarrage sont cherchés à chaque appel :
+    montés par volume, ils peuvent être ajoutés sans redémarrer le serveur.
+    """
+    return dataclasses.replace(
+        _probe_binary(),
         virtio_win=_resolve_virtio_win(),
         firstboot_tool=any(os.path.exists(os.path.join(settings.virt_tools_dir, t)) for t in _FIRSTBOOT_TOOLS),
         kvm=os.path.exists("/dev/kvm"),

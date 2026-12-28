@@ -273,6 +273,12 @@ une version papier.
 - Vérifiez qu'un compte administrateur local fonctionne.
 - Consolidez les snapshots.
 
+### Pilotes du serveur
+
+À l'étape Conversion, la carte **Disque de conversion** indique si les **pilotes pour VM Windows**
+sont installés sur le serveur. S'ils sont absents, elle nomme ce qui manque et donne la commande à
+transmettre à l'administrateur. Une fois les pilotes ajoutés, cliquez sur **Actualiser**.
+
 ### Réglages
 
 Dans l'assistant, cliquez sur **Appliquer les réglages recommandés**. Regardez ensuite le texte

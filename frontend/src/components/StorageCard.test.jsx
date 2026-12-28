@@ -8,7 +8,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 
 const GIB = 1024 ** 3
-const disk = vi.hoisted(() => ({ available: 186, low: false, fail: false, calls: [] }))
+const disk = vi.hoisted(() => ({ available: 186, low: false, fail: false, calls: [], caps: null }))
 
 vi.mock('../api/client', () => ({
   startConversion: vi.fn(() => Promise.resolve({ data: { task_id: 't1', status: 'pending' } })),
@@ -20,7 +20,7 @@ vi.mock('../api/client', () => ({
   })),
   listFlavors: vi.fn(() => Promise.resolve({ data: [] })),
   listTasks: vi.fn(() => Promise.resolve({ data: [] })),
-  getCapabilities: vi.fn(() => Promise.resolve({ data: { virt_v2v: null } })),
+  getCapabilities: vi.fn(() => (disk.caps ? Promise.resolve({ data: { virt_v2v: disk.caps } }) : Promise.reject(new Error('503')))),
   listBuckets: vi.fn(() => Promise.resolve({ data: [] })),
   browseBucket: vi.fn(() => Promise.resolve({ data: { folders: [], images: [] } })),
   preflightImage: vi.fn(() => Promise.resolve({ data: {} })),
@@ -97,6 +97,7 @@ beforeEach(() => {
   disk.low = false
   disk.fail = false
   disk.calls = []
+  disk.caps = null
 })
 
 afterEach(async () => {
@@ -200,5 +201,35 @@ describe('Pastille de l’en-tête', () => {
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
     await flush()
     expect(disk.calls.length).toBe(before + 1)
+  })
+})
+
+describe('Pilotes pour VM Windows', () => {
+  const READY = { available: true, windows_ready: true, virtio_win: '/usr/share/virtio-win/virtio-win.iso', firstboot_tool: true, kvm: true }
+  const tools = () => card().querySelector('[data-windows]')
+
+  it('installés : affiché sans choisir de VM Windows', async () => {
+    disk.caps = READY
+    await render(<TaskMonitor uploadedFile={null} />)
+    expect(tools().dataset.windows).toBe('ready')
+    expect(tools().textContent).toContain('installés')
+    expect(tools().textContent).not.toContain('KVM')
+  })
+
+  it('absents : nomme ce qui manque, puis « Actualiser » relit l\'état', async () => {
+    disk.caps = { ...READY, windows_ready: false, virtio_win: null }
+    await render(<TaskMonitor uploadedFile={null} />)
+    expect(tools().dataset.windows).toBe('missing')
+    expect(tools().textContent).toContain('Il manque virtio-win :')
+    expect(tools().textContent).toContain('fetch-v2v-tools.sh')
+    disk.caps = READY
+    await click(buttonByText('Actualiser'))
+    expect(tools().dataset.windows).toBe('ready')
+  })
+
+  it('serveur injoignable : état inconnu, sans accuser les pilotes', async () => {
+    await render(<TaskMonitor uploadedFile={null} />)
+    expect(tools().dataset.windows).toBe('unknown')
+    expect(tools().textContent).not.toContain('absents')
   })
 })

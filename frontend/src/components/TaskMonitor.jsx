@@ -23,7 +23,8 @@ import { estimateMonthlyCost, formatEUR } from '../utils/cost'
 import { apiErrorMessage } from '../utils/errors'
 import { formatDuration, hasActiveTask, mergeTaskList, restoreTaskList } from '../utils/format'
 import {
-  CHECK_LEVELS, FORMAT_LABELS, PLATFORMS, guestPreparationOutcome, stripDiskExtension, summarizeChecks,
+  CHECK_LEVELS, FORMAT_LABELS, PLATFORMS, guestPreparationOutcome, missingWindowsTools,
+  stripDiskExtension, summarizeChecks,
 } from '../utils/disk'
 import BucketBrowser from './BucketBrowser'
 import WindowsSheet from './WindowsSheet'
@@ -60,7 +61,8 @@ export default function TaskMonitor({ uploadedFile }) {
   const [osType, setOsType] = useState('linux')
   const [firmware, setFirmware] = useState('auto')
   const [guestPreparation, setGuestPreparation] = useState('auto')
-  const [v2vCaps, setV2vCaps] = useState(null) // capacités virt-v2v du serveur
+  // Capacités virt-v2v du serveur : `undefined` pendant la lecture, `null` si elle a échoué.
+  const [v2vCaps, setV2vCaps] = useState(undefined)
   // Panneaux de contrôles ouverts/fermés par l'utilisateur (task_id → bool),
   // conservés entre les mises à jour SSE qui re-rendent les cartes.
   const [openChecks, setOpenChecks] = useState({})
@@ -105,8 +107,11 @@ export default function TaskMonitor({ uploadedFile }) {
   useEffect(() => {
     loadS3Objects()
     loadFlavors()
-    getCapabilities().then(res => setV2vCaps(res.data.virt_v2v)).catch(() => setV2vCaps(null))
+    loadCapabilities()
   }, [])
+
+  const loadCapabilities = () =>
+    getCapabilities().then(res => setV2vCaps(res.data.virt_v2v)).catch(() => setV2vCaps(null))
 
   // Retrouver les tâches déjà connues du serveur : l'écran est démonté à chaque
   // changement d'étape, alors que les migrations continuent.
@@ -579,7 +584,7 @@ export default function TaskMonitor({ uploadedFile }) {
   return (
     <div className="conv space-y-4 animate-slide-up">
       {/* ── Disque de conversion (volumétrie de TEMP_DIR) ── */}
-      <StorageCard disk={disk} sources={sources} />
+      <StorageCard disk={disk} sources={sources} caps={v2vCaps} onRefreshCaps={loadCapabilities} />
 
       {/* ── Formulaire de conversion ─────────── */}
       <div className="conv-form card p-6 space-y-4">
@@ -969,12 +974,7 @@ export default function TaskMonitor({ uploadedFile }) {
  */
 function GuestPreparationSelect({ value, onChange, osType, caps }) {
   const outcome = guestPreparationOutcome(value, osType, caps)
-  const missing = []
-  if (!caps?.available) missing.push('virt-v2v')
-  if (osType === 'windows' && caps?.available && !caps?.windows_ready) {
-    if (!caps.virtio_win) missing.push('virtio-win')
-    if (!caps.firstboot_tool) missing.push('rhsrvany.exe')
-  }
+  const missing = osType === 'windows' ? missingWindowsTools(caps) : caps?.available ? [] : ['virt-v2v']
   const hint = {
     yes: { cls: 'text-brand-600 tone-ok', text: `virt-v2v ${caps?.version || ''} injectera les pilotes VirtIO et adaptera l'OS à KVM.` },
     no: { cls: 'text-gray-400', text: osType === 'windows' && value === 'auto' && missing.length

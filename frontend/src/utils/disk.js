@@ -138,3 +138,17 @@ export function folderLabel(folderPrefix) {
 export function selectionId(item) {
   return `${item.bucket}/${item.key}`
 }
+
+/**
+ * Ce qui manque au serveur pour préparer un Windows, sous les noms connus de l'administrateur.
+ * @param {{available?: boolean, virtio_win?: string|null, firstboot_tool?: boolean}|null} caps - capacités virt-v2v
+ * @returns {string[]} vide si tout est présent
+ * @example missingWindowsTools({ available: true, virtio_win: null, firstboot_tool: true }) // ['virtio-win']
+ */
+export function missingWindowsTools(caps) {
+  return [
+    !caps?.available && 'virt-v2v',
+    !caps?.virtio_win && 'virtio-win',
+    !caps?.firstboot_tool && 'rhsrvany.exe',
+  ].filter(Boolean)
+}

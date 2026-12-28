@@ -17,6 +17,7 @@ import { getSystemStorage } from '../api/client'
 import {
   formatAgo, formatFactor, formatGo, gaugeSegments, sourcesLabel, storageVerdict, totalSize,
 } from '../utils/storage'
+import { missingWindowsTools } from '../utils/disk'
 
 const REFRESH_MS = 60_000
 
@@ -73,8 +74,10 @@ export function diskVerdict(disk, sources) {
  * @param {object} props
  * @param {ReturnType<typeof useDiskStorage>} props.disk
  * @param {Array<{name: string, size: number|null}>} props.sources
+ * @param {object|null|undefined} props.caps  capacités virt-v2v ; `undefined` pendant la lecture, `null` si elle a échoué
+ * @param {() => void} props.onRefreshCaps    relit ces capacités (bouton « Actualiser »)
  */
-export default function StorageCard({ disk, sources }) {
+export default function StorageCard({ disk, sources, caps, onRefreshCaps }) {
   const { storage, error, loading, updatedAt, refresh } = disk
   const verdict = diskVerdict(disk, sources)
   const [now, setNow] = useState(Date.now())
@@ -170,14 +173,49 @@ export default function StorageCard({ disk, sources }) {
       )}
 
       <Verdict verdict={verdict} storage={storage} />
+      <WindowsTools caps={caps} />
 
       <div className="flex gap-2 mt-3">
-        <button type="button" className="btn btn-secondary" onClick={refresh} disabled={loading}>
+        <button type="button" className="btn btn-secondary" disabled={loading}
+          onClick={() => { refresh(); onRefreshCaps() }}>
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           Actualiser
         </button>
       </div>
     </section>
+  )
+}
+
+/**
+ * État des outils de migration Windows du serveur, visible avant même de choisir
+ * une VM : sans pilotes VirtIO injectés, un Windows importé ne démarre pas.
+ */
+function WindowsTools({ caps }) {
+  const missing = caps ? missingWindowsTools(caps) : []
+  const state = caps === undefined ? 'pending' : caps === null ? 'unknown' : missing.length ? 'missing' : 'ready'
+  const { cls, mark, text } = {
+    pending: { cls: 'text-muted', text: 'vérification…' },
+    unknown: { cls: 'text-muted', text: 'état inconnu' },
+    missing: { cls: 'text-amber-800', mark: '!', text: 'absents' },
+    ready: { cls: 'tone-ok text-brand-600', mark: '✓', text: 'installés' },
+  }[state]
+  return (
+    <div className="storage-windows mt-3.5 pt-3.5 border-t border-line text-[13px]" role="status" data-windows={state}>
+      <p className="flex justify-between gap-3">
+        <span className="text-muted">Pilotes pour VM Windows</span>
+        <b className={`flex-none ${cls}`}>{mark && <span aria-hidden="true">{mark} </span>}{text}</b>
+      </p>
+      {state === 'missing' && (
+        <p className="conv-hint text-[12.5px] text-muted mt-1">
+          Il manque {missing.join(', ')} : une VM Windows serait importée sans pilotes et risque de ne pas
+          démarrer. Les VM Linux ne sont pas concernées. Sur le serveur :{' '}
+          <code>{missing.includes('virt-v2v') ? 'docker compose build backend' : './scripts/fetch-v2v-tools.sh'}</code>
+        </p>
+      )}
+      {state === 'ready' && !caps.kvm && (
+        <p className="conv-hint text-[12.5px] text-muted mt-1">Serveur sans accélération KVM : préparation plus lente.</p>
+      )}
+    </div>
   )
 }
 

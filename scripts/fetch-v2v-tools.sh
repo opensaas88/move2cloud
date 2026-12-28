@@ -49,4 +49,4 @@ done
 
 echo "✓ Dépendances virt-v2v prêtes dans $DEST :"
 ls -la "$DEST/virtio-win" "$DEST/virt-tools"
-echo "  Redémarrer le backend : docker compose up -d --build backend"
+echo "  Pris en compte aussitôt : bouton « Actualiser » de l'étape Conversion."
