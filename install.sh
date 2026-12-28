@@ -5,7 +5,7 @@
 #  Installe Docker, récupère l'application, la met derrière Traefik en HTTPS
 #  (certificat Let's Encrypt) et crée un compte avec un mot de passe aléatoire.
 #
-#    curl -fsSL https://raw.githubusercontent.com/opensaas88/cloud-migration-app-vmware-openstack/main/install.sh -o install.sh
+#    curl -fsSL https://raw.githubusercontent.com/opensaas88/move2cloud/main/install.sh -o install.sh
 #    sudo bash install.sh
 #
 #  Relancer le script met l'application à jour : domaine, comptes et certificat
@@ -13,7 +13,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
 
-REPO_URL="${REPO_URL:-https://github.com/opensaas88/cloud-migration-app-vmware-openstack.git}"
+REPO_URL="${REPO_URL:-https://github.com/opensaas88/move2cloud.git}"
 BRANCH="${BRANCH:-main}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/cloud-migration}"
 JOURNAL=/var/log/cloud-migration-install.log

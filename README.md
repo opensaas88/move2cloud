@@ -8,7 +8,7 @@
 
 - **Docker** et **Docker Compose** installés (chemin recommandé).
 - Sans Docker : **Python 3.12** (`backend/Dockerfile`, `python:3.12-slim` ; CI `.github/workflows/ci.yml:20`)
-  et **Node 20** (service `frontend` de `docker-compose.yml:40` ; CI `.github/workflows/ci.yml:47`),
+  et **Node 24** (`frontend/Dockerfile` ; CI `.github/workflows/ci.yml`),
   avec pip et npm.
 - Côté backend hors Docker : `qemu-utils` ≥ 6 (`qemu-img`), `lzop` (sauvegardes `.vma.lzo`) et
   `prlimit` (util-linux) pour borner l'inspection des fichiers ; pour la préparation des invités,
@@ -24,8 +24,8 @@
 1. Cloner le dépôt et entrer dans le dossier :
 
    ```bash
-   git clone https://github.com/opensaas88/cloud-migration-app-vmware-openstack.git
-   cd cloud-migration-app-vmware-openstack
+   git clone https://github.com/opensaas88/move2cloud.git
+   cd move2cloud
    ```
 
 2. Créer la configuration du backend (voir « Configuration ») :
@@ -199,7 +199,7 @@ Il faut un VPS **Debian 12 ou 13** en x86_64, réservé à l'application, et un 
 **24 Go de RAM** et **plus de 500 Go de disque** ; en dessous, le script avertit et continue.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/opensaas88/cloud-migration-app-vmware-openstack/main/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/opensaas88/move2cloud/main/install.sh -o install.sh
 sudo bash install.sh
 ```
 
