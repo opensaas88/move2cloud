@@ -327,7 +327,7 @@ Avant chaque envoi, vérifiez le profil actif dans l'étape « Configuration ».
 ## Changer l'apparence
 
 L'application a deux styles, **Lumière** et **classique**. Les fonctions sont les mêmes. Les boutons
-sont en haut à droite de l'application, de l'écran de connexion et de ce guide :
+sont en haut à droite de l'application, de son écran de connexion et de son guide intégré :
 
 - **Style** : passe de Lumière à classique, et inversement.
 - **Thème** (soleil ou lune) : passe du clair au sombre. Il n'apparaît qu'en style Lumière ; le style

@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<!-- Page générée par « npm run doc » (frontend/scripts/build-doc.mjs) : ne pas la modifier à la main. -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloud Migration — Documentation</title>
+<meta name="description" content="Installer Cloud Migration sur un VPS et migrer des VM VMware, Proxmox ou KVM vers OVHcloud Public Cloud.">
+<script>
+  (function () {
+    var t = null
+    try { t = localStorage.getItem('cmt.doc.theme') } catch (e) { /* stockage refusé */ }
+    document.documentElement.dataset.theme = t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  })()
+</script>
+<style>
+:root { --bg: #f5f5f7; --paper: #fff; --soft: #ececf0; --line: #dcdce1; --text: #1d1d1f; --text2: #55555a; --text3: #6a6a70; --amber: #8a4b00; color-scheme: light; }
+[data-theme="dark"] { --bg: #0b0b0d; --paper: #1a1a1d; --soft: #29292d; --line: #35353a; --text: #f5f5f7; --text2: #b9b9c0; --text3: #9b9ba3; --amber: #ffcf7d; color-scheme: dark; }
+* { box-sizing: border-box; }
+html { scroll-padding-top: 24px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
+a { color: inherit; text-decoration-color: var(--text3); text-underline-offset: 3px; }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; border-radius: 6px; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 16px; top: 16px; z-index: 2; padding: 10px 16px; background: var(--paper); }
+
+.bar { display: flex; align-items: center; gap: 8px; max-width: 1240px; margin: 0 auto; padding: 16px 28px; }
+.bar b { flex: 1; font-size: 18px; letter-spacing: -0.02em; }
+.button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--soft); color: var(--text); font: inherit; font-weight: 600; font-size: 15px; text-decoration: none; cursor: pointer; }
+.button.main { background: var(--text); color: var(--bg); }
+
+.hero { max-width: 1240px; margin: 0 auto; padding: 56px 28px 64px; text-align: center; }
+.hero h1 { max-width: 15ch; margin: 0 auto; font-size: clamp(38px, 6vw, 66px); font-weight: 700; line-height: 1.04; letter-spacing: -0.045em; text-wrap: balance; }
+.hero p { max-width: 56ch; margin: 20px auto 28px; color: var(--text2); font-size: 18px; }
+.hero nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-bottom: 48px; }
+
+.shot { display: block; margin: 22px 0 30px; }
+.shot img { display: block; width: 100%; height: auto; border-radius: 22px; box-shadow: 0 0 0 1px var(--line); }
+.shot.narrow { max-width: 540px; }
+.hero .shot { max-width: 1040px; margin: 0 auto; }
+
+.layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 40px; max-width: 1240px; margin: 0 auto; padding: 0 28px 72px; }
+.toc { position: sticky; top: 24px; align-self: start; max-height: calc(100vh - 48px); overflow: auto; font-size: 14.5px; line-height: 1.35; }
+.toc p { margin: 0 0 6px; padding: 0 12px; color: var(--text3); }
+.toc ul { margin: 0 0 22px; padding: 0; list-style: none; }
+.toc a { display: block; padding: 8px 12px; border-radius: 12px; text-decoration: none; }
+.toc a:hover { background: var(--soft); }
+.toc-mobile { display: none; }
+
+main { padding: 16px clamp(20px, 6vw, 76px) 64px; border-radius: 36px; background: var(--paper); }
+main > * { max-width: 780px; }
+h2, h3 { line-height: 1.18; text-wrap: balance; }
+h2 { margin: 60px 0 14px; font-size: 30px; font-weight: 700; letter-spacing: -0.03em; }
+h3 { margin: 36px 0 8px; font-size: 20px; font-weight: 650; letter-spacing: -0.015em; }
+p, ul, ol { margin: 0 0 16px; }
+main :is(ul, ol) { padding-left: 24px; }
+main li { margin: 6px 0; }
+main li::marker { color: var(--text3); }
+code { padding: 2px 7px; border-radius: 7px; background: var(--soft); font: 0.88em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+pre { overflow-x: auto; margin: 16px 0 24px; padding: 20px 22px; border-radius: 20px; background: var(--bg); font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+pre code { padding: 0; background: none; font: inherit; overflow-wrap: normal; }
+.copy { position: relative; }
+.copy button { position: absolute; top: 8px; right: 8px; min-height: 36px; padding: 0 14px; font-size: 13px; }
+.copy pre { padding-top: 54px; }
+.terminal { background: #1d1d1f; color: #d6d6dc; line-height: 1.5; }
+[data-theme="dark"] .terminal { background: #0b0b0d; }
+.terminal b { color: #fff; }
+.terminal i { color: #ffcf7d; font-style: normal; }
+blockquote { margin: 22px 0; padding: 18px 22px; border-radius: 22px; background: color-mix(in srgb, var(--amber) 10%, var(--paper)); }
+blockquote p { margin: 0; }
+blockquote strong { color: var(--amber); }
+.guide-table { overflow-x: auto; margin: 12px 0 26px; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.5; }
+th, td { padding: 12px 20px 12px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { padding-block: 8px; color: var(--text2); font-size: 14px; font-weight: 550; }
+tr:last-child td { border-bottom: 0; }
+footer { padding: 0 28px 40px; color: var(--text3); font-size: 14px; text-align: center; }
+
+@media (max-width: 960px) {
+  .layout { display: block; padding: 0 0 32px; }
+  .toc { display: none; }
+  .toc-mobile { display: block; margin: 12px 0 0; border-radius: 20px; background: var(--bg); }
+  .toc-mobile summary { padding: 14px 18px; font-weight: 600; cursor: pointer; }
+  .toc-mobile p { margin: 0; padding: 6px 18px; color: var(--text3); font-size: 14px; }
+  .toc-mobile ul { margin: 0 0 8px; padding: 0 18px; list-style: none; }
+  .toc-mobile a { display: block; padding: 8px 0; text-decoration: none; }
+  main { padding-inline: 22px; border-radius: 30px; }
+}
+@media (max-width: 600px) {
+  .bar { padding: 12px 18px; }
+  .bar .button { padding: 0 14px; }
+  .hero { padding: 32px 18px 40px; }
+  .hero p { font-size: 17px; }
+  .shot img { border-radius: 14px; }
+  h2 { margin-top: 48px; font-size: 25px; }
+  pre { font-size: 13px; }
+}
+@media print {
+  .bar, .toc, .toc-mobile, .hero nav, .copy button { display: none; }
+  .layout { display: block; }
+  .shot, blockquote, tr { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#contenu">Aller au contenu</a>
+<div class="bar">
+  <b>Cloud Migration</b>
+  <button class="button" type="button" id="theme">Thème</button>
+  <a class="button" href="https://github.com/opensaas88/move2cloud">GitHub</a>
+</div>
+<header class="hero">
+  <h1>Migrez vos VM vers OVHcloud</h1>
+  <p>Cloud Migration envoie les disques VMware, Proxmox ou KVM vers l'Object Storage, les contrôle, les convertit en QCOW2 et les importe dans le catalogue d'images de votre projet Public Cloud.</p>
+  <nav aria-label="Accès rapide">
+    <a class="button main" href="#installer-sur-un-vps">Installer sur un VPS</a>
+    <a class="button" href="#lessentiel">Utiliser l'application</a>
+  </nav>
+  <a class="shot" href="captures/accueil.webp"><img src="captures/accueil.webp" alt="Page d'accueil de l'application : les trois étapes et le profil client"></a>
+</header>
+<div class="layout">
+  <nav class="toc" aria-label="Sommaire"><p>Installer</p><ul><li><a href="#installer-sur-un-vps">Installer sur un VPS</a></li></ul><p>Utiliser</p><ul><li><a href="#lessentiel">L&#39;essentiel</a></li><li><a href="#ce-quil-faut-avant-de-commencer">Ce qu&#39;il faut avant de commencer</a></li><li><a href="#se-connecter">Se connecter</a></li><li><a href="#étape-1--configuration">Étape 1 : Configuration</a></li><li><a href="#étape-2--upload-disque">Étape 2 : Upload disque</a></li><li><a href="#étape-3--conversion">Étape 3 : Conversion</a></li><li><a href="#suivre-une-migration">Suivre une migration</a></li><li><a href="#migrer-plusieurs-images">Migrer plusieurs images</a></li><li><a href="#migrer-une-vm-windows">Migrer une VM Windows</a></li><li><a href="#après-la-migration">Après la migration</a></li><li><a href="#travailler-pour-plusieurs-clients">Travailler pour plusieurs clients</a></li><li><a href="#changer-lapparence">Changer l&#39;apparence</a></li><li><a href="#résoudre-un-problème">Résoudre un problème</a></li><li><a href="#glossaire">Glossaire</a></li></ul></nav>
+  <main id="contenu">
+    <details class="toc-mobile"><summary>Sommaire</summary><p>Installer</p><ul><li><a href="#installer-sur-un-vps">Installer sur un VPS</a></li></ul><p>Utiliser</p><ul><li><a href="#lessentiel">L&#39;essentiel</a></li><li><a href="#ce-quil-faut-avant-de-commencer">Ce qu&#39;il faut avant de commencer</a></li><li><a href="#se-connecter">Se connecter</a></li><li><a href="#étape-1--configuration">Étape 1 : Configuration</a></li><li><a href="#étape-2--upload-disque">Étape 2 : Upload disque</a></li><li><a href="#étape-3--conversion">Étape 3 : Conversion</a></li><li><a href="#suivre-une-migration">Suivre une migration</a></li><li><a href="#migrer-plusieurs-images">Migrer plusieurs images</a></li><li><a href="#migrer-une-vm-windows">Migrer une VM Windows</a></li><li><a href="#après-la-migration">Après la migration</a></li><li><a href="#travailler-pour-plusieurs-clients">Travailler pour plusieurs clients</a></li><li><a href="#changer-lapparence">Changer l&#39;apparence</a></li><li><a href="#résoudre-un-problème">Résoudre un problème</a></li><li><a href="#glossaire">Glossaire</a></li></ul></details>
+<h2 id="installer-sur-un-vps">Installer sur un VPS</h2>
+<p>Un script installe Docker, l&#39;application et un certificat HTTPS, puis crée votre compte.</p>
+<h3 id="avant-dinstaller">Avant d&#39;installer</h3>
+<div class="guide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Besoin</th>
+<th>Détail</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Un VPS réservé à l&#39;application</td>
+<td><strong>Debian 12 ou 13</strong>, processeur x86_64, accès root</td>
+</tr>
+<tr>
+<td>Mémoire</td>
+<td><strong>24 Go de RAM</strong> conseillés</td>
+</tr>
+<tr>
+<td>Stockage</td>
+<td>Plus de <strong>500 Go</strong> conseillés : une conversion demande environ 2,5 fois la taille de l&#39;image</td>
+</tr>
+<tr>
+<td>Un nom de domaine</td>
+<td>Par exemple <code>migration.exemple.fr</code>, dont vous pouvez modifier le DNS</td>
+</tr>
+<tr>
+<td>Réseau</td>
+<td>Ports <strong>80</strong> et <strong>443</strong> libres sur le serveur et ouverts chez l&#39;hébergeur</td>
+</tr>
+</tbody></table></div>
+<p>Avec moins de mémoire ou de disque, le script avertit et continue.</p>
+<h3 id="lancer-le-script">Lancer le script</h3>
+<p>Connectez-vous au VPS en SSH, puis lancez :</p>
+<pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/opensaas88/move2cloud/main/install.sh -o install.sh
+sudo bash install.sh
+</code></pre>
+<ol>
+<li>Le script contrôle le système et affiche <strong>l&#39;adresse IP publique</strong> du serveur.</li>
+<li>Chez votre fournisseur DNS, créez un enregistrement <strong>A</strong> qui associe votre domaine à cette adresse.</li>
+<li>Saisissez le domaine, puis une adresse e-mail pour le certificat Let&#39;s Encrypt.</li>
+<li>Le script vérifie que le domaine pointe vers le serveur. Appuyez sur <strong>Entrée</strong> pour revérifier
+pendant la propagation du DNS.</li>
+<li>L&#39;installation se termine seule. Comptez 5 à 15 minutes pour la construction de l&#39;application.</li>
+</ol>
+<h3 id="à-la-fin">À la fin</h3>
+<pre class="terminal" tabindex="0" aria-label="Exemple de message final du script">────────────────────────────────────────────────────────────
+  <b>Installation terminée</b>
+────────────────────────────────────────────────────────────
+
+  Adresse        <b>https://migration.exemple.fr</b>
+  Identifiant    <b>admin-7k2d</b>
+  Mot de passe   <b>••••••••••••••••••••</b>
+                 Notez-le maintenant : il n'est enregistré nulle part.
+
+  RAM            16 Go (conseillé : 24 Go)
+  Stockage       530 Go, dont 512 Go libres (conseillé : plus de 500 Go)
+  VM Windows     pilotes installés
+
+  <i>Avertissements</i>
+  <i>!</i> RAM : 16 Go, 24 Go conseillés. Les conversions seront plus lentes
+    et peuvent échouer.</pre><p><strong>Notez le mot de passe</strong> : il n&#39;est affiché qu&#39;une fois et n&#39;est enregistré nulle part. Ouvrez
+ensuite l&#39;adresse indiquée et passez à <a href="#se-connecter">Se connecter</a>.</p>
+<h3 id="gérer-linstallation">Gérer l&#39;installation</h3>
+<div class="guide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Besoin</th>
+<th>Commande</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Mettre à jour</td>
+<td><code>sudo bash /opt/cloud-migration/install.sh</code></td>
+</tr>
+<tr>
+<td>Remplacer le mot de passe</td>
+<td><code>sudo bash /opt/cloud-migration/install.sh --nouveau-mot-de-passe</code></td>
+</tr>
+<tr>
+<td>Changer de domaine</td>
+<td><code>sudo bash /opt/cloud-migration/install.sh --domaine nouveau.exemple.fr</code></td>
+</tr>
+<tr>
+<td>Ranger les conversions sur un autre disque</td>
+<td><code>sudo bash /opt/cloud-migration/install.sh --donnees /mnt/disque</code></td>
+</tr>
+<tr>
+<td>Voir les journaux</td>
+<td><code>cd /opt/cloud-migration &amp;&amp; sudo docker compose logs -f</code></td>
+</tr>
+</tbody></table></div>
+<blockquote>
+<p><strong>Avant une mise à jour</strong>, attendez la fin des migrations. Un redémarrage les interrompt et efface
+les accès saisis dans l&#39;application.</p>
+</blockquote>
+<p>La connexion par GitHub, les e-mails et les autres comptes se règlent dans le
+<a href="https://github.com/opensaas88/move2cloud/blob/main/README.md">README</a>.</p>
+<h3 id="si-linstallation-échoue">Si l&#39;installation échoue</h3>
+<div class="guide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Message</th>
+<th>Que faire</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>« Système non pris en charge »</td>
+<td>Réinstallez le VPS en Debian 12 ou 13</td>
+</tr>
+<tr>
+<td>« Les ports 80 et 443 doivent être libres »</td>
+<td>Arrêtez le service cité, souvent <code>apache2</code> ou <code>nginx</code></td>
+</tr>
+<tr>
+<td>Le domaine « ne pointe pas encore vers ce serveur »</td>
+<td>Vérifiez l&#39;enregistrement A, puis patientez : la propagation peut prendre quelques heures</td>
+</tr>
+<tr>
+<td>« Certificat HTTPS pas encore obtenu »</td>
+<td>Vérifiez le DNS et l&#39;ouverture des ports 80 et 443, puis relancez Traefik avec la commande affichée</td>
+</tr>
+<tr>
+<td>« Pilotes Windows non installés »</td>
+<td>Les VM Linux migrent normalement. Relancez le script pour réessayer.</td>
+</tr>
+<tr>
+<td>« La construction a échoué »</td>
+<td>Lisez <code>/var/log/cloud-migration-install.log</code>, puis relancez le script</td>
+</tr>
+</tbody></table></div>
+
+<h2 id="lessentiel">L&#39;essentiel</h2>
+<p>Une migration se fait en trois étapes, affichées en haut de l&#39;écran :</p>
+<ol>
+<li><strong>Configuration</strong> : saisir les accès à l&#39;Object Storage et au projet OpenStack.</li>
+<li><strong>Upload disque</strong> : envoyer l&#39;image de la VM dans l&#39;Object Storage.</li>
+<li><strong>Conversion</strong> : contrôler l&#39;image, la convertir en QCOW2 et l&#39;importer dans Glance, le
+catalogue d&#39;images d&#39;OpenStack.</li>
+</ol>
+<p>Vous obtenez une <strong>image</strong> dans votre projet OVHcloud. L&#39;application ne crée pas l&#39;instance :
+vous la créez ensuite à partir de cette image.</p>
+<p>Deux points à connaître avant de lancer une migration :</p>
+<ul>
+<li><strong>Vous pouvez changer d&#39;étape ou fermer la page pendant une conversion.</strong> Elle continue sur le
+serveur, et vous la retrouvez dans l&#39;étape « Conversion ». Pendant un <strong>envoi de fichier</strong>, en
+revanche, l&#39;onglet doit rester ouvert.</li>
+<li><strong>Un redémarrage du serveur efface tout</strong> : accès saisis, profils clients, liste des tâches et
+rapports. Les migrations en cours sont perdues.</li>
+</ul>
+<h2 id="ce-quil-faut-avant-de-commencer">Ce qu&#39;il faut avant de commencer</h2>
+<h3 id="accès">Accès</h3>
+<div class="guide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Pour</th>
+<th>Il vous faut</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>L&#39;application</td>
+<td>Un compte GitHub autorisé, ou un identifiant créé par l&#39;administrateur</td>
+</tr>
+<tr>
+<td>OVHcloud Object Storage</td>
+<td>Access Key, Secret Key, région (GRA, SBG ou RBX), nom d&#39;un bucket existant</td>
+</tr>
+<tr>
+<td>OVHcloud Public Cloud</td>
+<td>Project ID, région (par exemple <code>GRA11</code>), utilisateur OpenStack et son mot de passe</td>
+</tr>
+</tbody></table></div>
+<blockquote>
+<p><strong>Attention, bucket déjà utilisé.</strong> Le bouton « Sauvegarder &amp; Tester » de l&#39;Object Storage
+<strong>remplace les règles CORS du bucket</strong>. Si une autre application s&#39;en sert, relevez ses règles
+avant, ou utilisez un bucket dédié à la migration.</p>
+</blockquote>
+<h3 id="formats-acceptés">Formats acceptés</h3>
+<div class="guide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Origine</th>
+<th>Fichiers</th>
+<th>Remarques</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>VMware</td>
+<td><code>.vmdk</code></td>
+<td>Un seul fichier autonome</td>
+</tr>
+<tr>
+<td>VMware</td>
+<td><code>.ova</code></td>
+<td>Seul le disque de démarrage est migré</td>
+</tr>
+<tr>
+<td>Proxmox VE</td>
+<td><code>.vma</code>, <code>.vma.zst</code>, <code>.vma.gz</code>, <code>.vma.lzo</code></td>
+<td>Sauvegardes <code>vzdump</code> de VM ; seul le disque de démarrage est migré</td>
+</tr>
+<tr>
+<td>KVM, Proxmox</td>
+<td><code>.qcow2</code></td>
+<td>Sans fichier de base (« backing file ») ni chiffrement</td>
+</tr>
+</tbody></table></div>
+<p>Ne sont <strong>pas</strong> acceptés :</p>
+<ul>
+<li>les VMDK en plusieurs fichiers (<code>-flat.vmdk</code>, <code>-s001.vmdk</code>) et les fichiers de snapshot
+(<code>-delta.vmdk</code>, <code>-000001.vmdk</code>) ;</li>
+<li>un <code>.ovf</code> seul : exportez en <code>.ova</code> ;</li>
+<li>les conteneurs LXC (<code>vzdump-lxc-…</code>) ;</li>
+<li>les sauvegardes Proxmox Backup Server, à restaurer d&#39;abord.</li>
+</ul>
+<p>Le nom du fichier peut contenir des lettres, des chiffres, des espaces et <code>. _ - ( ) +</code>.</p>
+<h3 id="préparer-la-vm-source">Préparer la VM source</h3>
+<ol>
+<li>Consolidez ou supprimez les snapshots.</li>
+<li>Notez la configuration réseau : adresse IP, masque, passerelle, DNS.</li>
+<li>Vérifiez que vous connaissez un compte administrateur local.</li>
+<li>Si possible, désinstallez VMware Tools et installez <code>qemu-guest-agent</code>.</li>
+<li>Arrêtez complètement la VM, puis exportez-la, de préférence en OVA.</li>
+</ol>
+<p>Pour Windows, suivez aussi <a href="#migrer-une-vm-windows">Migrer une VM Windows</a> <strong>avant l&#39;export</strong>.</p>
+<p>Si votre disque n&#39;est pas dans le bon format :</p>
+<pre><code class="language-bash"># VMDK en plusieurs fichiers → un seul fichier
+vmware-vdiskmanager -r source.vmdk -t 0 disque-unique.vmdk
+
+# QCOW2 dépendant d&#39;un fichier de base → fichier autonome
+qemu-img convert -O qcow2 source.qcow2 autonome.qcow2
+</code></pre>
+<h2 id="se-connecter">Se connecter</h2>
+<a class="shot" href="captures/connexion.webp"><img src="captures/connexion.webp" alt="Écran de connexion : bouton GitHub et formulaire identifiant et mot de passe"></a>
+<p>Selon le réglage du serveur, l&#39;écran de connexion propose un bouton <strong>Continuer avec GitHub</strong>, un
+formulaire <strong>Identifiant / Mot de passe</strong>, ou les deux.</p>
+<p>Après 5 échecs avec un mot de passe, la connexion est bloquée 15 minutes, même avec le bon mot de
+passe. Il n&#39;y a pas d&#39;inscription : demandez un accès à l&#39;administrateur.</p>
+<p>Pour vous déconnecter, cliquez sur l&#39;icône de sortie à côté de votre nom, en haut à droite.</p>
+<h2 id="étape-1--configuration">Étape 1 : Configuration</h2>
+<a class="shot" href="captures/configuration.webp"><img src="captures/configuration.webp" alt="Étape Configuration : profil client, accès Object Storage et OpenStack, notifications"></a>
+<p>L&#39;application passe à l&#39;étape 2 dès que vous avez validé les deux accès. Vous pouvez revenir à la
+configuration à tout moment.</p>
+<ol>
+<li><strong>Profil client.</strong> Gardez <code>default</code>, ou cliquez sur <strong>Nouveau client</strong> pour séparer les accès
+d&#39;un client (voir <a href="#travailler-pour-plusieurs-clients">Travailler pour plusieurs clients</a>).</li>
+<li><strong>Notifications de fin</strong> (facultatif). Renseignez un webhook Slack, Teams ou générique, ou des
+adresses e-mail. Cliquez sur <strong>Enregistrer</strong>, puis sur <strong>Tester</strong>. Les e-mails ne partent que si
+l&#39;administrateur a configuré un serveur SMTP. Ce réglage est commun à tous les utilisateurs.</li>
+<li><strong>OVH Object Storage.</strong> Saisissez les clés, la région et le bucket. L&#39;endpoint suit la région
+choisie. Cliquez sur <strong>Sauvegarder &amp; Tester</strong>.</li>
+<li><strong>OVHcloud OpenStack.</strong> Saisissez le Project ID, la région, l&#39;utilisateur et le mot de passe.
+Cliquez sur <strong>Sauvegarder &amp; Tester</strong>.</li>
+</ol>
+<p>Votre navigateur retient les champs non sensibles, comme la région et le nom du bucket. Il ne
+retient jamais les clés ni les mots de passe, qui restent en mémoire sur le serveur.</p>
+<h3 id="modifier-la-configuration-après-validation">Modifier la configuration après validation</h3>
+<p>Cliquez sur <strong>Configuration</strong> en haut de l&#39;écran. Vous pouvez alors changer de profil client, régler
+les notifications ou ressaisir un accès.</p>
+<p><strong>Déconnexion</strong> efface les accès du profil actif, pour <strong>tous</strong> les opérateurs qui l&#39;utilisent. Les
+migrations déjà lancées gardent les accès avec lesquels elles ont démarré.</p>
+<h2 id="étape-2--upload-disque">Étape 2 : Upload disque</h2>
+<a class="shot" href="captures/upload.webp"><img src="captures/upload.webp" alt="Étape Upload disque : zone de dépôt du fichier"></a>
+<ol>
+<li>Glissez l&#39;image dans la zone, ou cliquez pour la choisir.</li>
+<li>Cliquez sur <strong>Uploader vers OVH Object Storage</strong>.</li>
+<li>Attendez la fin de l&#39;envoi. L&#39;application passe seule à l&#39;étape « Conversion ».</li>
+</ol>
+<p>Le fichier va directement de votre navigateur à l&#39;Object Storage. <strong>Laissez l&#39;onglet ouvert</strong>, sur
+cette étape, et empêchez la mise en veille de l&#39;ordinateur. <strong>Annuler</strong> arrête l&#39;envoi.</p>
+<blockquote>
+<p><strong>Fichier de même nom.</strong> L&#39;image est rangée dans <code>vmdk-uploads/&lt;nom du fichier&gt;</code>. Un nouvel envoi
+sous le même nom prend la place du précédent. Utilisez un nom par VM et par client.</p>
+</blockquote>
+<p><strong>Image déjà dans l&#39;Object Storage ?</strong> Passez directement à l&#39;étape « Conversion ». Utilisez
+<strong>Explorer les buckets</strong> si l&#39;image n&#39;est pas dans le dossier <code>vmdk-uploads/</code>.</p>
+<h2 id="étape-3--conversion">Étape 3 : Conversion</h2>
+<a class="shot" href="captures/conversion.webp"><img src="captures/conversion.webp" alt="Étape Conversion : disque de conversion et formulaire de migration"></a>
+<h3 id="vérifier-lespace-disponible">Vérifier l&#39;espace disponible</h3>
+<a class="shot narrow" href="captures/disque-et-pilotes.webp"><img src="captures/disque-et-pilotes.webp" alt="Carte « Disque de conversion » : 248 Go libres, assez d’espace, pilotes Windows installés"></a>
+<p>La carte <strong>Disque de conversion</strong> compare la place libre sur le serveur au besoin de la migration.
+Comptez au moins <strong>2,5 fois la taille du fichier source</strong>, davantage pour une archive OVA ou
+vzdump.</p>
+<ul>
+<li><strong>Assez d&#39;espace</strong> : vous pouvez lancer.</li>
+<li><strong>Espace insuffisant</strong> : le bouton est désactivé. Attendez la fin des autres conversions ou
+demandez de la place à l&#39;administrateur.</li>
+<li><strong>Taille inconnue</strong> : le serveur vérifiera au lancement.</li>
+</ul>
+<h3 id="remplir-le-formulaire">Remplir le formulaire</h3>
+<p>Dans <strong>Migration unitaire</strong> :</p>
+<div class="guide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Champ</th>
+<th>Que choisir</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Source</strong></td>
+<td>Cliquez sur le nom de l&#39;image. Après un envoi, elle est déjà choisie.</td>
+</tr>
+<tr>
+<td><strong>Nom de l&#39;image dans Glance</strong></td>
+<td>Le nom que vous retrouverez dans OVHcloud</td>
+</tr>
+<tr>
+<td><strong>Type d&#39;OS</strong></td>
+<td>Linux ou Windows. <strong>À vérifier à chaque fois</strong> : Linux est choisi par défaut.</td>
+</tr>
+<tr>
+<td><strong>Bus disque</strong></td>
+<td>SCSI virtio (recommandé). IDE est un repli plus lent pour un Windows sans pilotes VirtIO.</td>
+</tr>
+<tr>
+<td><strong>Firmware de démarrage</strong></td>
+<td>Automatique. Ne forcez BIOS ou UEFI que si la détection se trompe.</td>
+</tr>
+<tr>
+<td><strong>Préparation de l&#39;invité</strong></td>
+<td>Automatique : installe les pilotes VirtIO dans les VM Windows, si le serveur le permet</td>
+</tr>
+<tr>
+<td><strong>Flavor OVHcloud cible</strong></td>
+<td>Facultatif. Remplit le disque et la RAM d&#39;après le modèle d&#39;instance choisi.</td>
+</tr>
+<tr>
+<td><strong>Disque cible (Go)</strong></td>
+<td>Voir ci-dessous</td>
+</tr>
+<tr>
+<td><strong>RAM min (Mo)</strong></td>
+<td>RAM minimale exigée des instances. <code>0</code> : aucune exigence.</td>
+</tr>
+</tbody></table></div>
+<p><strong>Disque cible.</strong> La valeur par défaut est de 50 Go et agit sur l&#39;image :</p>
+<ul>
+<li><strong><code>0</code></strong> garde la taille d&#39;origine. C&#39;est le choix le plus simple si vous hésitez.</li>
+<li><strong>Plus grand que le disque d&#39;origine</strong> : le disque n&#39;est pas modifié, mais l&#39;instance devra avoir
+au moins cette taille de disque.</li>
+<li><strong>Plus petit que le disque d&#39;origine</strong> : le disque est réduit, seulement si toutes les partitions
+y tiennent. Sinon, la taille d&#39;origine est conservée et un avertissement l&#39;indique.</li>
+</ul>
+<p>Le coût mensuel affiché est un ordre de grandeur, pas un devis.</p>
+<p>Cliquez sur <strong>Convertir &amp; Importer vers OVH</strong>. Une tâche apparaît sous le formulaire. Si
+le serveur refuse le lancement, le motif s&#39;affiche en rouge sous le bouton.</p>
+<h2 id="suivre-une-migration">Suivre une migration</h2>
+<a class="shot" href="captures/suivi.webp"><img src="captures/suivi.webp" alt="Tableau de bord et quatre tâches : en cours, en attente, terminée et en échec"></a>
+<p>Chaque tâche passe par trois phases : <strong>Téléchargement OVH</strong>, <strong>Conversion QCOW2</strong>, <strong>Import
+Glance</strong>.</p>
+<div class="guide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>État</th>
+<th>Signification</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>En attente</td>
+<td>D&#39;autres conversions occupent le serveur, qui en traite 2 à la fois par défaut</td>
+</tr>
+<tr>
+<td>En cours</td>
+<td>La phase active est mise en avant</td>
+</tr>
+<tr>
+<td>Terminé</td>
+<td>L&#39;image est dans Glance ; son identifiant est affiché</td>
+</tr>
+<tr>
+<td>Échec</td>
+<td>Le motif est affiché en rouge</td>
+</tr>
+</tbody></table></div>
+<p>Une migration lancée <strong>ne peut pas être annulée</strong> depuis l&#39;application.</p>
+<h3 id="lire-les-contrôles-de-compatibilité">Lire les contrôles de compatibilité</h3>
+<p>Dépliez <strong>Contrôles de compatibilité</strong> dans la carte de la tâche.</p>
+<div class="guide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Niveau</th>
+<th>Que faire</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Bloquant</strong></td>
+<td>La migration s&#39;arrête. Corrigez l&#39;image source et recommencez.</td>
+</tr>
+<tr>
+<td><strong>Attention</strong></td>
+<td>La migration continue. Lisez le message avant de créer l&#39;instance.</td>
+</tr>
+<tr>
+<td><strong>Info</strong> / <strong>OK</strong></td>
+<td>Rien à faire</td>
+</tr>
+</tbody></table></div>
+<h3 id="télécharger-le-rapport">Télécharger le rapport</h3>
+<p>Quand la tâche est terminée, cliquez sur <strong>Rapport de migration</strong>. Le rapport reprend les tailles,
+les contrôles et les empreintes SHA-256. Pour un PDF, imprimez la page depuis le navigateur.</p>
+<p><strong>Enregistrez-le tout de suite</strong> : il est supprimé avec la tâche, 24 heures après la fin par
+défaut, ou au redémarrage du serveur.</p>
+<h3 id="retrouver-une-migration">Retrouver une migration</h3>
+<p>Revenez dans l&#39;étape <strong>Conversion</strong> : les tâches en cours et récentes y sont listées. Une tâche
+terminée disparaît après 24 heures par défaut, ou au redémarrage du serveur.</p>
+<h2 id="migrer-plusieurs-images">Migrer plusieurs images</h2>
+<p>Ces deux modes appliquent les <strong>mêmes options à toutes les images</strong>. Faites un lot pour Linux et un
+autre pour Windows. La taille des disques est conservée, et le nom de chaque image est celui du
+fichier suivi du <strong>suffixe</strong> choisi (<code>-migrated</code> par défaut).</p>
+<h3 id="migration-par-lot">Migration par lot</h3>
+<a class="shot narrow" href="captures/lot.webp"><img src="captures/lot.webp" alt="Migration par lot : deux images cochées et les options communes"></a>
+<p>Pour les images déjà envoyées dans <code>vmdk-uploads/</code> : cochez-les, réglez les options, puis cliquez
+sur <strong>Lancer … migrations</strong>. Si le serveur refuse certaines images, elles restent cochées et le motif
+s&#39;affiche pour chacune.</p>
+<h3 id="explorer-les-buckets">Explorer les buckets</h3>
+<a class="shot narrow" href="captures/explorateur.webp"><img src="captures/explorateur.webp" alt="Explorateur de buckets : filtres par plateforme et deux images cochées"></a>
+<p>Pour des images rangées ailleurs, dans les buckets du même compte et de la même région :</p>
+<ol>
+<li>Choisissez un bucket et ouvrez les dossiers, ou activez la recherche dans toute l&#39;arborescence.</li>
+<li>Filtrez au besoin par VMware, Proxmox ou KVM.</li>
+<li>Cochez les images. La sélection peut couvrir plusieurs buckets.</li>
+<li>Lancez la <strong>pré-vérification</strong> (icône de bouclier). Elle lit seulement le début du fichier et
+signale les formats incompatibles sans rien télécharger.</li>
+<li>Réglez les options, puis cliquez sur <strong>Migrer … images vers OVHcloud</strong>.</li>
+</ol>
+<h2 id="migrer-une-vm-windows">Migrer une VM Windows</h2>
+<a class="shot narrow" href="captures/fiche-windows.webp"><img src="captures/fiche-windows.webp" alt="Fiche Windows : état des réglages, avancement de la checklist et bouton de l’assistant"></a>
+<p>Sans pilotes VirtIO, un Windows venu de VMware ne trouve pas son disque au démarrage et affiche
+l&#39;erreur <code>INACCESSIBLE_BOOT_DEVICE</code> ou <code>0xc0000225</code>.</p>
+<p>Choisissez <strong>Windows</strong> comme type d&#39;OS : une fiche apparaît. <strong>Ouvrir l&#39;assistant Windows</strong> affiche
+une liste à cocher, gardée dans votre navigateur pour chaque image. <strong>Imprimer la fiche</strong> en donne
+une version papier.</p>
+<h3 id="avant-lexport-sur-la-vm">Avant l&#39;export, sur la VM</h3>
+<a class="shot" href="captures/assistant-windows.webp"><img src="captures/assistant-windows.webp" alt="Assistant Windows, étape « Avant l’export » : liste à cocher"></a>
+<ul>
+<li><strong>Bloquant.</strong> Désactivez le démarrage rapide avec <code>powercfg /h off</code>, puis arrêtez complètement
+la VM.</li>
+<li><strong>Bloquant.</strong> Suspendez BitLocker : <code>manage-bde -protectors -disable C:</code>. Suspendre laisse le
+volume chiffré : si la conversion échoue parce que le disque est illisible, déchiffrez-le
+entièrement, puis refaites l&#39;export.</li>
+<li>Notez la configuration réseau : une IP fixe est perdue au changement de carte.</li>
+<li>Vérifiez qu&#39;un compte administrateur local fonctionne.</li>
+<li>Consolidez les snapshots.</li>
+</ul>
+<h3 id="pilotes-du-serveur">Pilotes du serveur</h3>
+<p>À l&#39;étape Conversion, la carte <strong>Disque de conversion</strong> indique si les <strong>pilotes pour VM Windows</strong>
+sont installés sur le serveur. S&#39;ils sont absents, elle nomme ce qui manque et donne la commande à
+transmettre à l&#39;administrateur. Une fois les pilotes ajoutés, cliquez sur <strong>Actualiser</strong>.</p>
+<h3 id="réglages">Réglages</h3>
+<p>Dans l&#39;assistant, cliquez sur <strong>Appliquer les réglages recommandés</strong>. Regardez ensuite le texte
+sous <strong>Préparation de l&#39;invité</strong> :</p>
+<ul>
+<li>« virt-v2v … injectera les pilotes VirtIO » : tout est prêt.</li>
+<li>« Non disponible sur ce serveur » : les pilotes ne seront pas installés. Demandez à
+l&#39;administrateur d&#39;installer les outils manquants. À défaut, installez les pilotes <code>virtio-win</code>
+dans la VM avant l&#39;export, ou choisissez le bus <strong>IDE</strong>.</li>
+</ul>
+<h3 id="premier-démarrage">Premier démarrage</h3>
+<ul>
+<li>Suivez le démarrage dans la console de l&#39;instance. Il est plus long, et Windows peut redémarrer
+une ou deux fois.</li>
+<li>Remettez l&#39;IP fixe sur la nouvelle carte réseau, si besoin.</li>
+<li>Vérifiez l&#39;activation avec <code>slmgr /dlv</code>, puis l&#39;heure et le lien avec le domaine.</li>
+<li>Réactivez BitLocker : <code>manage-bde -protectors -enable C:</code>.</li>
+</ul>
+<h2 id="après-la-migration">Après la migration</h2>
+<ol>
+<li>Dans OVHcloud Public Cloud, retrouvez l&#39;image par son nom, dans la région configurée.</li>
+<li>Créez une instance avec un disque au moins égal au disque minimal indiqué dans le rapport.</li>
+<li>Ouvrez la console et vérifiez le démarrage, le réseau, les disques et les services.</li>
+<li>Pour une OVA ou un vzdump à plusieurs disques, migrez les <strong>autres disques</strong> séparément. Le
+rapport les signale.</li>
+<li>Gardez la VM d&#39;origine arrêtée, sans la supprimer, jusqu&#39;à la validation complète.</li>
+<li>Supprimez ensuite l&#39;image source du bucket depuis l&#39;espace client OVHcloud. L&#39;application ne la
+supprime pas et son stockage reste facturé.</li>
+</ol>
+<h2 id="travailler-pour-plusieurs-clients">Travailler pour plusieurs clients</h2>
+<p>Un <strong>profil client</strong> garde un jeu d&#39;accès Object Storage et OpenStack séparé.</p>
+<ul>
+<li>Le point à côté du nom est vert quand les deux accès du profil sont enregistrés.</li>
+<li>Le profil actif est propre à votre navigateur. Vos collègues gardent le leur.</li>
+<li>Changer de profil vide les clés et mots de passe du formulaire : saisissez ceux du nouveau client.</li>
+<li>Vous voyez les tâches des profils que vous avez créés ou sélectionnés, et celles de <code>default</code>.</li>
+<li>La corbeille supprime un profil et ses accès, pour tous les opérateurs. <code>default</code> ne peut pas être
+supprimé.</li>
+</ul>
+<blockquote>
+<p><strong>Les profils ne sont pas une protection entre opérateurs</strong> : toute personne connectée peut
+sélectionner n&#39;importe quel profil.</p>
+</blockquote>
+<p>Avant chaque envoi, vérifiez le profil actif dans l&#39;étape « Configuration ».</p>
+<h2 id="changer-lapparence">Changer l&#39;apparence</h2>
+<p>L&#39;application a deux styles, <strong>Lumière</strong> et <strong>classique</strong>. Les fonctions sont les mêmes. Les boutons
+sont en haut à droite de l&#39;application, de son écran de connexion et de son guide intégré :</p>
+<ul>
+<li><strong>Style</strong> : passe de Lumière à classique, et inversement.</li>
+<li><strong>Thème</strong> (soleil ou lune) : passe du clair au sombre. Il n&#39;apparaît qu&#39;en style Lumière ; le style
+classique est toujours clair.</li>
+</ul>
+<p>Votre choix est gardé dans ce navigateur et ne change rien pour vos collègues. Vous pouvez changer
+d&#39;apparence à tout moment : ce que vous avez saisi à l&#39;écran est conservé.</p>
+<a class="shot" href="captures/theme-sombre.webp"><img src="captures/theme-sombre.webp" alt="Étape Conversion en style Lumière, thème sombre"></a>
+<a class="shot" href="captures/style-classique.webp"><img src="captures/style-classique.webp" alt="Étape Configuration en style classique"></a>
+<h2 id="résoudre-un-problème">Résoudre un problème</h2>
+<div class="guide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Ce que vous voyez</th>
+<th>Que faire</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Les accès ou les profils ont disparu</td>
+<td>Le serveur a redémarré. Ressaisissez-les et relancez les migrations inachevées.</td>
+</tr>
+<tr>
+<td>Échec du test Object Storage</td>
+<td>Vérifiez les clés, la région et le nom exact du bucket</td>
+</tr>
+<tr>
+<td>Échec du test OpenStack</td>
+<td>Vérifiez le Project ID, la région (<code>GRA11</code> et non <code>GRA</code>), l&#39;utilisateur et le mot de passe</td>
+</tr>
+<tr>
+<td>« Erreur réseau » pendant l&#39;envoi</td>
+<td>Vérifiez votre connexion. Sinon, le bucket refuse l&#39;adresse de l&#39;application : l&#39;administrateur doit l&#39;ajouter à <code>CORS_ORIGINS</code>, puis il faut refaire « Sauvegarder &amp; Tester ».</td>
+</tr>
+<tr>
+<td>« Accès refusé (403) » pendant l&#39;envoi</td>
+<td>La clé n&#39;a pas le droit d&#39;écrire dans le bucket</td>
+</tr>
+<tr>
+<td>« Format non supporté » ou « Nom de fichier invalide »</td>
+<td>Voir <a href="#formats-accept%C3%A9s">Formats acceptés</a></td>
+</tr>
+<tr>
+<td>Le bouton de lancement est grisé</td>
+<td>Choisissez une source et un nom d&#39;image, puis regardez la carte « Disque de conversion »</td>
+</tr>
+<tr>
+<td>« Migration non lancée »</td>
+<td>Lisez le motif affiché. « Préparation virt-v2v impossible » : revenez à <strong>Automatique</strong> dans « Préparation de l&#39;invité ».</td>
+</tr>
+<tr>
+<td>La tâche reste « En attente »</td>
+<td>D&#39;autres migrations sont en cours : elle démarrera ensuite</td>
+</tr>
+<tr>
+<td>Contrôle bloquant : snapshot, backing file ou VMDK en plusieurs fichiers</td>
+<td>Refaites un export autonome (voir <a href="#pr%C3%A9parer-la-vm-source">Préparer la VM source</a>)</td>
+</tr>
+<tr>
+<td>Windows : <code>INACCESSIBLE_BOOT_DEVICE</code> ou <code>0xc0000225</code></td>
+<td>Refaites la migration avec la préparation de l&#39;invité, ou avec le bus IDE</td>
+</tr>
+<tr>
+<td>L&#39;instance démarre sans réseau</td>
+<td>Reconfigurez la carte réseau depuis la console</td>
+</tr>
+<tr>
+<td>Aucun modèle d&#39;instance ne convient</td>
+<td>Choisissez un modèle avec plus de disque, ou refaites la migration avec un disque cible à <code>0</code></td>
+</tr>
+</tbody></table></div>
+<p>Pour demander de l&#39;aide, transmettez le numéro de la tâche, son message d&#39;erreur, le nom du fichier
+et l&#39;heure. N&#39;envoyez jamais vos clés ni vos mots de passe.</p>
+<h2 id="glossaire">Glossaire</h2>
+<div class="guide-table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Terme</th>
+<th>Sens</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Bucket</strong></td>
+<td>Espace de rangement de fichiers dans l&#39;Object Storage</td>
+</tr>
+<tr>
+<td><strong>CORS</strong></td>
+<td>Règles du bucket qui autorisent un site à y envoyer des fichiers depuis un navigateur</td>
+</tr>
+<tr>
+<td><strong>Flavor</strong></td>
+<td>Modèle d&#39;instance OVHcloud : processeurs, RAM et disque</td>
+</tr>
+<tr>
+<td><strong>Glance</strong></td>
+<td>Catalogue d&#39;images d&#39;OpenStack</td>
+</tr>
+<tr>
+<td><strong>QCOW2</strong></td>
+<td>Format de disque utilisé par OpenStack</td>
+</tr>
+<tr>
+<td><strong>virt-v2v</strong></td>
+<td>Outil qui adapte une VM à son nouvel environnement</td>
+</tr>
+<tr>
+<td><strong>VirtIO</strong></td>
+<td>Pilotes de disque et de réseau utilisés par OVHcloud</td>
+</tr>
+</tbody></table></div>
+
+  </main>
+</div>
+<footer>Captures réalisées avec des données fictives. Cliquez sur une image pour l'agrandir.</footer>
+<script>
+  var root = document.documentElement, theme = document.getElementById('theme')
+  function label() { theme.textContent = root.dataset.theme === 'dark' ? 'Clair' : 'Sombre'; theme.setAttribute('aria-label', 'Passer au thème ' + theme.textContent.toLowerCase()) }
+  theme.onclick = function () {
+    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'
+    try { localStorage.setItem('cmt.doc.theme', root.dataset.theme) } catch (e) { /* le choix vaut pour la page */ }
+    label()
+  }
+  label()
+  // Bouton « Copier » sur les commandes, seulement si le navigateur le permet.
+  if (navigator.clipboard) document.querySelectorAll('pre > code').forEach(function (code) {
+    var box = document.createElement('div'), button = document.createElement('button')
+    box.className = 'copy'; button.className = 'button'; button.type = 'button'; button.textContent = 'Copier'
+    code.parentNode.replaceWith(box); box.append(code.parentNode, button)
+    button.onclick = function () {
+      navigator.clipboard.writeText(code.textContent.trim()).then(function () {
+        button.textContent = 'Copié'; setTimeout(function () { button.textContent = 'Copier' }, 1500)
+      })
+    }
+  })
+  document.querySelector('.toc-mobile').onclick = function (e) { if (e.target.closest('a')) this.open = false }
+</script>
+</body>
+</html>

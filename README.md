@@ -4,6 +4,9 @@
 
 > 📖 **Vous utilisez l'application pour migrer des VM ?** Suivez le [guide utilisateur](frontend/src/guide/guide-utilisateur.md), aussi ouvert par le bouton « Guide » de l'application.
 
+**[Documentation illustrée](https://opensaas88.github.io/move2cloud/)** : installer l'application sur un VPS et l'utiliser, avec captures d'écran.
+Elle est générée par `npm run doc` (depuis `frontend/`) à partir de `docs/installation.md` et du guide utilisateur.
+
 ## Prérequis
 
 - **Docker** et **Docker Compose** installés (chemin recommandé).
