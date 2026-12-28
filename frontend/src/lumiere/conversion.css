@@ -26,6 +26,7 @@
 [data-style="lumiere"] .legend-dot::before { margin-left: -16px; border-radius: 50%; }
 [data-style="lumiere"] .storage-card .rows { margin-top: 18px; }
 [data-style="lumiere"] .storage-card .rows dd { min-width: min-content; overflow-wrap: anywhere; }
+[data-style="lumiere"] .storage-windows { margin-top: 20px; padding-top: 16px; border-color: var(--rule); font-size: 14.5px; }
 
 /* Notes et avertissements : un fond doux, sans cadre. */
 [data-style="lumiere"] .conv-note { gap: 10px; padding: 14px 18px; border: 0; border-radius: 18px; font-size: 14.5px; line-height: 1.45; }

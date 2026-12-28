@@ -55,13 +55,51 @@ def test_missing_dependencies_are_named():
     assert READY.as_dict()["windows_ready"] is True
 
 
+@pytest.fixture
+def windows_tools(tmp_path, monkeypatch):
+    """Dossiers virtio-win et virt-tools vides, comme dans l'image Docker sans volume rempli."""
+    drivers, tools = tmp_path / "virtio-win", tmp_path / "virt-tools"
+    drivers.mkdir()
+    tools.mkdir()
+    monkeypatch.setattr(settings, "virtio_win", str(drivers))
+    monkeypatch.setattr(settings, "virt_tools_dir", str(tools))
+    monkeypatch.setattr(gp, "_probe_binary", lambda: gp.V2vCapabilities(available=True, version="2.4.0"))
+    return drivers, tools
+
+
 def test_capabilities_without_binary(monkeypatch):
     monkeypatch.setattr(settings, "virt_v2v_binary", "virt-v2v-absent-xyz")
-    gp.capabilities.cache_clear()
+    gp._probe_binary.cache_clear()
     try:
         assert gp.capabilities().available is False
     finally:
-        gp.capabilities.cache_clear()
+        gp._probe_binary.cache_clear()
+
+
+def test_empty_driver_directory_is_not_ready(windows_tools):
+    drivers, tools = windows_tools
+    (tools / "rhsrvany.exe").touch()
+    (drivers / "virtio-win.iso.part").write_bytes(b"x")  # téléchargement interrompu
+    caps = gp.capabilities()
+    assert caps.virtio_win is None and caps.windows_ready is False
+
+
+def test_drivers_added_later_are_seen_without_restart(windows_tools):
+    drivers, tools = windows_tools
+    assert gp.capabilities().windows_ready is False
+    (drivers / "vioscsi" / "2k22").mkdir(parents=True)
+    (drivers / "vioscsi" / "2k22" / "vioscsi.inf").touch()
+    (tools / "rhsrvany.exe").touch()
+    assert gp.capabilities().windows_ready is True
+
+
+def test_empty_iso_is_ignored(tmp_path, monkeypatch):
+    iso = tmp_path / "virtio-win.iso"
+    monkeypatch.setattr(settings, "virtio_win", str(iso))
+    iso.touch()
+    assert gp._resolve_virtio_win() is None
+    iso.write_bytes(b"CD001")
+    assert gp._resolve_virtio_win() == str(iso)
 
 
 # ── Commande & analyse des sorties ────────────
