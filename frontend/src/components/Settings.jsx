@@ -14,13 +14,7 @@ import {
 } from '../api/client'
 import ProfileSelector from './ProfileSelector'
 import Notifications from './Notifications'
-
-// Mapping région → endpoint OVH (constante de module : pas recréée à chaque rendu)
-const OVH_S3_REGIONS = {
-  gra: { label: 'Gravelines (GRA)', endpoint: 'https://s3.gra.io.cloud.ovh.net' },
-  sbg: { label: 'Strasbourg (SBG)', endpoint: 'https://s3.sbg.io.cloud.ovh.net' },
-  rbx: { label: 'Roubaix (RBX)',    endpoint: 'https://s3.rbx.io.cloud.ovh.net' },
-}
+import { OVH_S3_REGIONS } from '../utils/sovereignty'
 
 // Persistance locale de la configuration NON SENSIBLE uniquement.
 // On ne stocke JAMAIS les secrets (access_key, secret_key, password).
@@ -69,8 +63,9 @@ function StatusBadge({ status }) {
  * @param {(ok: boolean, options?: {advance?: boolean}) => void} [props.onConfigured]
  *   État de la configuration ; `advance` seulement après une validation réussie.
  * @param {() => void} [props.onProfileChange] Appelé quand le profil actif change.
+ * @param {(region: string) => void} [props.onRegionChange] Région S3 affichée, une fois enregistrée.
  */
-export default function Settings({ onConfigured, onProfileChange }) {
+export default function Settings({ onConfigured, onProfileChange, onRegionChange }) {
   // ── État des formulaires (pré-rempli depuis localStorage, hors secrets) ──
   const persisted = loadPersisted()
   const [s3, setS3] = useState({
@@ -94,6 +89,9 @@ export default function Settings({ onConfigured, onProfileChange }) {
       }))
     } catch { /* quota/private mode : ignorer */ }
   }, [s3, ovh])
+
+  // Après l'effet précédent : le bandeau de souveraineté relit la valeur enregistrée.
+  useEffect(() => { onRegionChange?.(s3.region) }, [s3.region, onRegionChange])
 
   // ── État de l'UI ──────────────────────────
   const [s3Status, setS3Status] = useState(null) // null | 'loading' | 'ok' | 'error'
@@ -243,7 +241,7 @@ export default function Settings({ onConfigured, onProfileChange }) {
             </div>
             <div className="text-left">
               <h3 className="cfg-title text-[15px] font-black tracking-tight text-gray-900">OVH Object Storage</h3>
-              <p className="cfg-sub text-xs text-gray-400">Stockage S3-compatible — SBG / RBX / GRA</p>
+              <p className="cfg-sub text-xs text-gray-400">Stockage S3-compatible — SBG / RBX / GRA / Paris</p>
             </div>
           </div>
           <div className="flex items-center gap-2.5">

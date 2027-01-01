@@ -48,8 +48,19 @@
 [data-style="lumiere"] .home-title { font-size: clamp(38px, 5.2vw, 66px); font-weight: 700; letter-spacing: -0.04em; line-height: 1.05; text-wrap: balance; }
 [data-style="lumiere"] .home-title span { color: var(--text2); }
 [data-style="lumiere"] .home-lead { max-width: 680px; margin: 20px auto 0; font-size: 18px; line-height: 1.5; text-wrap: balance; }
-[data-style="lumiere"] .home-hardware { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 30px; max-width: 980px; margin: 44px auto 0; }
-[data-style="lumiere"] .home-arrow { width: 64px; color: var(--text2); }
+[data-style="lumiere"] .home-hardware { display: grid; grid-template-columns: minmax(0, 43fr) minmax(0, 37fr); align-items: center; gap: calc(9% + 14px); max-width: 1000px; margin: 26px auto 0; }
+[data-style="lumiere"] .home-arrow { display: none; color: var(--text2); }
+/* `overflow` : le trait part du bord des serveurs, à gauche du cadre de la carte. */
+[data-style="lumiere"] .france-map { display: block; width: 100%; height: auto; overflow: visible; }
+[data-style="lumiere"] .map-dots { fill: none; stroke: var(--map-dot); stroke-width: 5.4; stroke-linecap: round; }
+[data-style="lumiere"] .map-flow path { fill: none; stroke: var(--text); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1 9; }
+[data-style="lumiere"] .map-flow circle { fill: var(--text); }
+[data-style="lumiere"] .map-point { fill: var(--text); stroke: var(--bg); stroke-width: 3; }
+[data-style="lumiere"] .map-halo { fill: var(--art-led); opacity: .22; }
+/* Le liseré détache « Paris » des points de la carte. */
+[data-style="lumiere"] .map-site text { fill: var(--text2); stroke: var(--bg); stroke-width: 7; stroke-linejoin: round; paint-order: stroke; font-size: 20px; font-weight: 500; letter-spacing: -.2px; }
+[data-style="lumiere"] .map-site.is-selected .map-point { fill: var(--art-led); }
+[data-style="lumiere"] .map-site.is-selected text { fill: var(--text); font-weight: 700; }
 /* Aux étapes suivantes, l'outil arrive tout de suite. */
 [data-style="lumiere"] .app-shell:not([data-step="settings"]) .home-hero { padding: 26px 0 22px; }
 [data-style="lumiere"] .app-shell:not([data-step="settings"]) :is(.home-badge, .home-lead, .home-hardware, .home-title br) { display: none; }
@@ -77,13 +88,17 @@
   [data-style="lumiere"] .app-bar { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 8px; padding: 8px 16px 10px; }
   [data-style="lumiere"] .step-nav { grid-row: 2; grid-column: 1 / -1; }
   [data-style="lumiere"] .step { flex: 1 1 auto; justify-content: center; padding-inline: 10px; }
+  [data-style="lumiere"] .map-site text { font-size: 25px; }
 }
 @media (max-width: 700px) {
   [data-style="lumiere"] .home-hero { padding: 30px 0 34px; }
   [data-style="lumiere"] .home-lead { margin-top: 14px; font-size: 16.5px; }
-  [data-style="lumiere"] .home-hardware { gap: 12px; margin-top: 30px; }
+  [data-style="lumiere"] .home-hardware { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 24px; margin-top: 30px; }
+  [data-style="lumiere"] .home-hardware .server-stack { width: min(240px, 70%); }
+  [data-style="lumiere"] .france-map { max-width: 440px; }
+  [data-style="lumiere"] .map-flow { display: none; }
   [data-style="lumiere"] .home-hardware .server-stack { gap: 3px; }
-  [data-style="lumiere"] .home-arrow { width: 30px; }
+  [data-style="lumiere"] .home-arrow { display: block; width: 40px; transform: rotate(90deg); }
   [data-style="lumiere"] .app-shell:not([data-step="settings"]) .home-hero { padding: 16px 0 18px; }
   [data-style="lumiere"] .sov-slot { margin-top: 40px; }
 }

@@ -41,6 +41,7 @@ balise `<html>` qui s'appliquent : Lumière, clair.
 | `seg` | choix unique entre quelques boutons (`aria-pressed`) |
 | `tone-ok` | rend le vert de réussite aux nuances `brand`, noires ailleurs |
 | `ServerArt`, `ServerStack` | le matériel en image, dans un bloc `only-lumiere` |
+| `FranceMap` | la France et les régions OVHcloud, la région choisie en vert ; même bloc |
 
 ## Feuilles
 

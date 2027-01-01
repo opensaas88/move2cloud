@@ -48,7 +48,7 @@ Deux points à connaître avant de lancer une migration :
 | Pour | Il vous faut |
 |---|---|
 | L'application | Un compte GitHub autorisé, ou un identifiant créé par l'administrateur |
-| OVHcloud Object Storage | Access Key, Secret Key, région (GRA, SBG ou RBX), nom d'un bucket existant |
+| OVHcloud Object Storage | Access Key, Secret Key, région (GRA, SBG, RBX ou Paris), nom d'un bucket existant |
 | OVHcloud Public Cloud | Project ID, région (par exemple `GRA11`), utilisateur OpenStack et son mot de passe |
 
 > **Attention, bucket déjà utilisé.** Le bouton « Sauvegarder & Tester » de l'Object Storage

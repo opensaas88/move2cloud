@@ -12,6 +12,7 @@ Endpoints OVHcloud S3-compatible :
   - s3.gra.io.cloud.ovh.net (Gravelines)
   - s3.sbg.io.cloud.ovh.net (Strasbourg)
   - s3.rbx.io.cloud.ovh.net (Roubaix)
+  - s3.eu-west-par.io.cloud.ovh.net (Paris)
 """
 
 import logging

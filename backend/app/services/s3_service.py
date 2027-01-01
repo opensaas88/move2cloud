@@ -9,6 +9,7 @@ Endpoints OVHcloud S3 :
   - https://s3.gra.io.cloud.ovh.net  (Gravelines)
   - https://s3.sbg.io.cloud.ovh.net  (Strasbourg)
   - https://s3.rbx.io.cloud.ovh.net  (Roubaix)
+  - https://s3.eu-west-par.io.cloud.ovh.net  (Paris)
 """
 
 import logging
@@ -61,6 +62,7 @@ OVH_S3_ENDPOINTS = {
     "gra": "https://s3.gra.io.cloud.ovh.net",
     "sbg": "https://s3.sbg.io.cloud.ovh.net",
     "rbx": "https://s3.rbx.io.cloud.ovh.net",
+    "eu-west-par": "https://s3.eu-west-par.io.cloud.ovh.net",
 }
 
 

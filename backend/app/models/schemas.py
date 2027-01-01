@@ -219,7 +219,7 @@ class S3Credentials(BaseModel):
     """Identifiants d'accès OVHcloud Object Storage (S3-compatible)."""
     access_key: str = Field(..., description="OVH S3 Access Key")
     secret_key: str = Field(..., description="OVH S3 Secret Key")
-    region: str = Field(default="gra", description="Région OVH (gra, sbg, rbx)")
+    region: str = Field(default="gra", description="Région OVH (gra, sbg, rbx, eu-west-par)")
     bucket_name: str = Field(..., description="Nom du bucket Object Storage")
     endpoint_url: str = Field(
         default="https://s3.gra.io.cloud.ovh.net",
