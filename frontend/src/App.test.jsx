@@ -196,3 +196,36 @@ describe('bascule de style', () => {
     }
   })
 })
+
+describe("carte de l'accueil", () => {
+  const selected = () => [...container.querySelectorAll('.map-site.is-selected')].map(g => g.textContent)
+
+  it('met en avant la région enregistrée', async () => {
+    localStorage.setItem('cmt.config.v1', JSON.stringify({ s3: { region: 'sbg' } }))
+    await act(async () => { root.render(<App key="sbg" />) })
+    await flush()
+    expect(selected()).toEqual(['Strasbourg'])
+  })
+
+  it('suit la région choisie, comme le bandeau de souveraineté et l’adresse S3', async () => {
+    await act(async () => { root.render(<App key="par" />) })
+    await flush()
+    const select = container.querySelector('select[name="region"]')
+    await act(async () => {
+      select.value = 'eu-west-par'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(selected()).toEqual(['Paris'])
+    expect(container.querySelector('.sov-text').textContent).toContain('Paris (France)')
+    expect(JSON.parse(localStorage.getItem('cmt.config.v1')).s3.endpoint_url)
+      .toBe('https://s3.eu-west-par.io.cloud.ovh.net')
+  })
+
+  it('ne désigne aucun site pour une région hors de la carte', async () => {
+    localStorage.setItem('cmt.config.v1', JSON.stringify({ s3: { region: 'waw' } }))
+    await act(async () => { root.render(<App key="waw" />) })
+    await flush()
+    expect(selected()).toEqual([])
+    expect(container.querySelector('.map-flow')).toBeNull()
+  })
+})

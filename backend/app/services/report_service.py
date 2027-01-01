@@ -11,11 +11,13 @@ from html import escape
 
 from app.models.schemas import TaskInfo
 
-# Localisation des régions OVHcloud (les 3 premières lettres suffisent)
+# Localisation des régions OVHcloud, par code complet ou par ses 3 premières lettres (GRA11)
 _REGION_LOCATIONS = {
     "gra": ("Gravelines", "France"),
     "sbg": ("Strasbourg", "France"),
     "rbx": ("Roubaix", "France"),
+    "eu-west-par": ("Paris", "France"),
+    "eu-south-mil": ("Milan", "Italie"),
     "lim": ("Limburg", "Allemagne"),
     "waw": ("Varsovie", "Pologne"),
     "uk":  ("Londres", "Royaume-Uni"),
@@ -27,8 +29,8 @@ def _region_location(region: str | None) -> tuple[str, str]:
     """Retourne (ville, pays) pour une région OVH, défaut France."""
     if not region:
         return ("—", "France")
-    key = region.strip().lower()[:3]
-    return _REGION_LOCATIONS.get(key, ("—", "Union européenne"))
+    key = region.strip().lower()
+    return _REGION_LOCATIONS.get(key) or _REGION_LOCATIONS.get(key[:3], ("—", "Union européenne"))
 
 
 def _fmt_size(num_bytes: int | None) -> str:

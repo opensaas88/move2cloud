@@ -1,8 +1,10 @@
 """Tests du rapport de migration (HTML) et des métadonnées de tâche."""
 
+import pytest
+
 import app.services.conversion_service as cs
-from app.models.schemas import TaskStatus
-from app.services import report_service
+from app.models.schemas import S3Credentials, TaskStatus
+from app.services import report_service, s3_service
 
 
 def _make_completed_task():
@@ -97,3 +99,23 @@ def test_report_includes_archive_section():
     cs._tasks.pop(task.task_id, None)
     assert "Archive source" in html and "vzdump" in html
     assert "drive-scsi1" in html and "pve-&lt;web&gt;" in html
+
+
+@pytest.mark.parametrize("region, attendu", [
+    ("gra", ("Gravelines", "France")),
+    ("GRA11", ("Gravelines", "France")),
+    ("eu-west-par", ("Paris", "France")),
+    ("EU-WEST-PAR", ("Paris", "France")),
+    # Même début que Paris : ne doit pas être pris pour la France.
+    ("eu-south-mil", ("Milan", "Italie")),
+    ("uk", ("Londres", "Royaume-Uni")),
+    ("xyz", ("—", "Union européenne")),
+])
+def test_region_location(region, attendu):
+    assert report_service._region_location(region) == attendu
+
+
+def test_paris_endpoint_used_without_custom_endpoint():
+    creds = S3Credentials(access_key="a", secret_key="b", region="eu-west-par",
+                          bucket_name="c", endpoint_url="")
+    assert s3_service._get_endpoint_url(creds) == "https://s3.eu-west-par.io.cloud.ovh.net"

@@ -22,9 +22,11 @@ import TaskMonitor from './components/TaskMonitor'
 import Login from './components/Login'
 import SovereigntyBanner from './components/SovereigntyBanner'
 import StyleToggles from './style/StyleToggles'
+import FranceMap from './style/FranceMap'
 import { ServerStack } from './style/ServerArt'
 import { useStyle } from './style/style'
 import { getAuthConfig, getCurrentUser, getSystemStorage, logout } from './api/client'
+import { getConfiguredRegion } from './utils/sovereignty'
 import { formatGo } from './utils/storage'
 
 // Définition des étapes du workflow
@@ -39,6 +41,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('settings')
   const [configured, setConfigured] = useState(false)
   const [uploadedFile, setUploadedFile] = useState(null)
+  const [region, setRegion] = useState(getConfiguredRegion)
 
   // ── Authentification (GitHub OAuth et/ou comptes locaux) ──
   const [authChecked, setAuthChecked] = useState(false)
@@ -266,14 +269,14 @@ export default function App() {
             <code>vzdump</code> : envoi vers l'Object Storage, contrôles de compatibilité,
             conversion QCOW2 et import Glance.
           </p>
-          {/* La source, l'arrivée. */}
+          {/* La source, l'arrivée. La flèche remplace le trait de la carte sur téléphone. */}
           <div className="only-lumiere home-hardware" aria-hidden="true">
             <ServerStack count={3} />
             <svg className="home-arrow" viewBox="0 0 64 24" fill="none" stroke="currentColor" strokeWidth="2"
               strokeLinecap="round" strokeLinejoin="round" focusable="false">
               <path d="M2 12h58M51 3l9 9-9 9" />
             </svg>
-            <ServerStack count={3} />
+            <FranceMap region={region} />
           </div>
         </div>
       </section>
@@ -294,6 +297,7 @@ export default function App() {
           {activeTab === 'settings' && (
             <SettingsPanel
               onConfigured={handleConfigured}
+              onRegionChange={setRegion}
               // L'image envoyée est dans le bucket de l'ancien profil.
               onProfileChange={() => setUploadedFile(null)}
             />

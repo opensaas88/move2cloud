@@ -305,7 +305,7 @@ Avant de modifier un écran, lire [docs/STYLES.md](docs/STYLES.md).
 ┌──────────────┐    Pre-signed URL PUT    ┌──────────────────┐
 │   Navigateur │ ────────────────────────→ │  OVH Object      │
 │   (React)    │                           │  Storage (S3)    │
-└──────┬───────┘                           │  gra/sbg/rbx     │
+└──────┬───────┘                           │ gra/sbg/rbx/paris│
        │ API REST                          └─────┬────────────┘
        ▼                                         │
 ┌──────────────┐     qemu-img convert      ┌────▼──────┐
@@ -325,7 +325,7 @@ Avant de modifier un écran, lire [docs/STYLES.md](docs/STYLES.md).
 
 **Points clés :**
 - L'upload du VMDK va **directement du navigateur vers OVH Object Storage** via des URLs pré-signées (pas de transit par le backend → pas d'OOM).
-- OVHcloud Object Storage est **compatible S3** (endpoints : `s3.gra.io.cloud.ovh.net`, `s3.sbg.io.cloud.ovh.net`, `s3.rbx.io.cloud.ovh.net`).
+- OVHcloud Object Storage est **compatible S3** (endpoints : `s3.gra.io.cloud.ovh.net`, `s3.sbg.io.cloud.ovh.net`, `s3.rbx.io.cloud.ovh.net`, `s3.eu-west-par.io.cloud.ovh.net`).
 - La conversion est exécutée en **tâche de fond** (`asyncio.create_task`) → pas de timeout HTTP.
 - L'import Glance se fait via l'**API REST directe** (`PUT /v2/images/{id}/file`) pour contourner une validation `disk_format` défaillante de certaines versions d'`openstacksdk`.
 - Les propriétés Glance `hw_disk_bus=scsi`, `hw_scsi_model=virtio-scsi`, `hw_vif_model=virtio`, `hw_qemu_guest_agent=yes` sont appliquées automatiquement.

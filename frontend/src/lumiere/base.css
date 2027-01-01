@@ -31,6 +31,7 @@
 
   --art-1: #f7f7f9; --art-2: #d9dade; --art-3: #b9bbc1; --art-bay-1: #3b3c41; --art-bay-2: #232428;
   --art-hole: #0d0d0f; --art-line: #8d8f96; --art-light: #ffffff; --art-mark: #a7a9b0; --art-led: #35c46a; --art-off: #8d8f96;
+  --map-dot: #b4b5bd;
 }
 [data-style="lumiere"][data-theme="dark"] {
   --bg: #0b0b0d;
@@ -58,6 +59,7 @@
 
   --art-1: #4a4d55; --art-2: #24262b; --art-3: #131417; --art-bay-1: #1d1f24; --art-bay-2: #0e0f11;
   --art-hole: #000000; --art-line: #3c3f47; --art-light: #c9ced9; --art-mark: #7d828d; --art-led: #6fdc9a; --art-off: #50535a;
+  --map-dot: #55565e;
 }
 
 /* Les variables de index.css, reprises par les feuilles hors Tailwind. */
